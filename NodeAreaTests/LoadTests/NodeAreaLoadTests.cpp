@@ -1347,6 +1347,9 @@ TEST(NodeAreaLoadTest, LoadJsonWithNonSequentialKeys)
 	Json::StreamWriterBuilder WriterBuilder;
 	const std::string EditedJson = Json::writeString(WriterBuilder, Root);
 
+	// Saved area ID can not be loaded while the source area is alive.
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
 	// Loading the re-keyed JSON must still restore every node and group comment.
 	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
 	ASSERT_NE(LoadedArea, nullptr);
@@ -1614,6 +1617,53 @@ TEST(NodeAreaLoadTest, LoadAreaNameNotString)
 
 	ASSERT_EQ(NodeArea->LoadFromJson(JsonString), true);
 	EXPECT_EQ(NodeArea->GetNodeCount(), 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaLoadTest, LoadFromJson_IDOfAnotherLiveArea_FailsAndKeepsTargetAreaIntact)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* OriginalArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(OriginalArea, nullptr);
+	ASSERT_TRUE(OriginalArea->AddNode(new Node()));
+
+	NodeArea* SecondArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SecondArea, nullptr);
+	Node* SecondAreaNode = new Node();
+	ASSERT_TRUE(SecondArea->AddNode(SecondAreaNode));
+	const FEUUID SecondAreaID = SecondArea->GetID();
+	const FEUUID SecondAreaNodeID = SecondAreaNode->GetID();
+
+	EXPECT_FALSE(SecondArea->LoadFromJson(OriginalArea->ToJson()));
+
+	// Rejected load should not destroy what was in the area.
+	EXPECT_EQ(SecondArea->GetID(), SecondAreaID);
+	EXPECT_EQ(SecondArea->GetNodeCount(), 1);
+	EXPECT_EQ(SecondArea->GetNodeByID(SecondAreaNodeID), SecondAreaNode);
+	EXPECT_EQ(OriginalArea->GetNodeCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+// Area that holds the ID itself is not a conflict.
+TEST(NodeAreaLoadTest, LoadFromJson_OwnSavedData_IntoSameArea_Succeeds)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+	ASSERT_TRUE(LocalNodeArea->AddNode(new Node()));
+	const FEUUID AreaID = LocalNodeArea->GetID();
+
+	const std::string SavedArea = LocalNodeArea->ToJson();
+	ASSERT_TRUE(LocalNodeArea->AddNode(new Node()));
+	ASSERT_EQ(LocalNodeArea->GetNodeCount(), 2);
+
+	ASSERT_TRUE(LocalNodeArea->LoadFromJson(SavedArea));
+	EXPECT_EQ(LocalNodeArea->GetID(), AreaID);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 1);
 
 	NODE_SYSTEM.Clear();
 }
