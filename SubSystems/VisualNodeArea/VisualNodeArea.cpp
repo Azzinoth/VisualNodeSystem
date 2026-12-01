@@ -310,17 +310,29 @@ std::pair<int, int> NodeArea::FindOutOfOrderConnectionPair(Json::Value& Root, st
 
 bool NodeArea::LoadFromJson(const std::string& JsonText)
 {
+	Json::Value Root;
+	bool bParsed = false;
+	if (JsonText.find("{") != std::string::npos && JsonText.find("}") != std::string::npos && JsonText.find(":") != std::string::npos)
+	{
+		JSONCPP_STRING Error;
+		Json::CharReaderBuilder Builder;
+
+		const std::unique_ptr<Json::CharReader> Reader(Builder.newCharReader());
+		bParsed = Reader->parse(JsonText.c_str(), JsonText.c_str() + JsonText.size(), &Root, &Error);
+	}
+
+	if (bParsed && Root.isObject() && Root.isMember("ID") && Root["ID"].isString())
+	{
+		const FEUUID LoadedID = FromStringLegacyCompatible(Root["ID"].asCString());
+		const NodeArea* AreaWithSameID = NODE_SYSTEM.GetNodeAreaByID(LoadedID);
+		// Two areas must not have same ID.
+		if (AreaWithSameID != nullptr && AreaWithSameID != this)
+			return false;
+	}
+
 	Clear();
 
-	if (JsonText.find("{") == std::string::npos || JsonText.find("}") == std::string::npos || JsonText.find(":") == std::string::npos)
-		return false;
-
-	Json::Value Root;
-	JSONCPP_STRING Error;
-	Json::CharReaderBuilder Builder;
-
-	const std::unique_ptr<Json::CharReader> Reader(Builder.newCharReader());
-	if (!Reader->parse(JsonText.c_str(), JsonText.c_str() + JsonText.size(), &Root, &Error))
+	if (!bParsed)
 		return false;
 
 	if (!Root.isObject())
