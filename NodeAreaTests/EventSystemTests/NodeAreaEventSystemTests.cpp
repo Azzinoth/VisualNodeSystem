@@ -1240,3 +1240,241 @@ TEST(NodeAreaEventSystemTests, TryToConnect_CallbackConnectsSamePair_DoesNotDupl
 
 	NODE_SYSTEM.Clear();
 }
+
+// Reacts to the disconnection of its socket, also remembers what it could see at that moment.
+class DisconnectionReactingNode : public Node
+{
+public:
+	enum class Reaction { None, DeleteOwnSocket, DeleteWholeNode };
+	Reaction ReactionToDisconnection = Reaction::None;
+
+	int DisconnectedEventCount = 0;
+	size_t AreaConnectionCountDuringEvent = 0;
+	size_t OwnSocketLinkCountDuringEvent = 0;
+	size_t ConnectedSocketLinkCountDuringEvent = 0;
+
+	DisconnectionReactingNode() : Node()
+	{
+		Type = "DisconnectionReactingNode";
+	}
+
+protected:
+	void SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType) override
+	{
+		if (EventType != DISCONNECTED)
+			return;
+
+		DisconnectedEventCount++;
+		AreaConnectionCountDuringEvent = ParentArea->GetConnectionCount();
+		OwnSocketLinkCountDuringEvent = OwnSocket->GetConnectedSockets().size();
+		ConnectedSocketLinkCountDuringEvent = ConnectedSocket->GetConnectedSockets().size();
+
+		if (ReactionToDisconnection == Reaction::DeleteOwnSocket)
+		{
+			DeleteSocket(OwnSocket);
+		}
+		else if (ReactionToDisconnection == Reaction::DeleteWholeNode)
+		{
+			ParentArea->Delete(this);
+		}
+	}
+};
+
+// Counts BEFORE_DISCONNECTED and AFTER_DISCONNECTED callbacks of two nodes.
+struct DisconnectionCallbackCounts
+{
+	int OutNodeBefore = 0;
+	int OutNodeAfter = 0;
+	int InNodeBefore = 0;
+	int InNodeAfter = 0;
+
+	void Listen(NodeArea* Area, const FEUUID& OutNodeID, const FEUUID& InNodeID)
+	{
+		Area->AddNodeEventCallback([this, OutNodeID, InNodeID](Node* EventNode, NODE_EVENT EventType) {
+			if (EventType == NODE_EVENT::BEFORE_DISCONNECTED)
+			{
+				OutNodeBefore += EventNode->GetID() == OutNodeID ? 1 : 0;
+				InNodeBefore += EventNode->GetID() == InNodeID ? 1 : 0;
+			}
+			else if (EventType == NODE_EVENT::AFTER_DISCONNECTED)
+			{
+				OutNodeAfter += EventNode->GetID() == OutNodeID ? 1 : 0;
+				InNodeAfter += EventNode->GetID() == InNodeID ? 1 : 0;
+			}
+		});
+	}
+};
+
+static void CreateConnectedPairOfReactingNodes(NodeArea* Area, DisconnectionReactingNode*& OutNode, DisconnectionReactingNode*& InNode)
+{
+	OutNode = new DisconnectionReactingNode();
+	OutNode->AddSocket(new NodeSocket(OutNode, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(Area->AddNode(OutNode));
+
+	InNode = new DisconnectionReactingNode();
+	InNode->AddSocket(new NodeSocket(InNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(Area->AddNode(InNode));
+
+	ASSERT_TRUE(Area->TryToConnect(OutNode, 0, InNode, 0));
+}
+
+TEST(NodeAreaEventSystemTests, Delete_Connection_SocketEventSeesConnectionAlreadyRemoved)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	DisconnectionReactingNode* OutNode = nullptr;
+	DisconnectionReactingNode* InNode = nullptr;
+	CreateConnectedPairOfReactingNodes(LocalNodeArea, OutNode, InNode);
+	ASSERT_EQ(LocalNodeArea->GetConnectionCount(), 1);
+
+	ASSERT_TRUE(LocalNodeArea->TryToDisconnect(OutNode, 0, InNode, 0));
+
+	// Both nodes are told once and see the same state.
+	EXPECT_EQ(InNode->DisconnectedEventCount, 1);
+	EXPECT_EQ(InNode->AreaConnectionCountDuringEvent, 0);
+	EXPECT_EQ(InNode->OwnSocketLinkCountDuringEvent, 0);
+	EXPECT_EQ(InNode->ConnectedSocketLinkCountDuringEvent, 0);
+
+	EXPECT_EQ(OutNode->DisconnectedEventCount, 1);
+	EXPECT_EQ(OutNode->AreaConnectionCountDuringEvent, 0);
+	EXPECT_EQ(OutNode->OwnSocketLinkCountDuringEvent, 0);
+	EXPECT_EQ(OutNode->ConnectedSocketLinkCountDuringEvent, 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, Delete_Connection_InNodeDeletesOwnSocketInSocketEvent_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	DisconnectionReactingNode* OutNode = nullptr;
+	DisconnectionReactingNode* InNode = nullptr;
+	CreateConnectedPairOfReactingNodes(LocalNodeArea, OutNode, InNode);
+	InNode->ReactionToDisconnection = DisconnectionReactingNode::Reaction::DeleteOwnSocket;
+
+	DisconnectionCallbackCounts CallbackCounts;
+	CallbackCounts.Listen(LocalNodeArea, OutNode->GetID(), InNode->GetID());
+
+	EXPECT_TRUE(LocalNodeArea->TryToDisconnect(OutNode, 0, InNode, 0));
+
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 2);
+	EXPECT_EQ(InNode->DisconnectedEventCount, 1);
+	EXPECT_EQ(InNode->GetInputSocketCount(), 0);
+	// Socket of the other end is gone, so there is nothing valid to pass to the out node.
+	EXPECT_EQ(OutNode->DisconnectedEventCount, 0);
+	EXPECT_EQ(OutNode->GetOutputSocketCount(), 1);
+	EXPECT_TRUE(OutNode->GetNodesConnectedToOutput().empty());
+
+	EXPECT_EQ(CallbackCounts.OutNodeBefore, 1);
+	EXPECT_EQ(CallbackCounts.InNodeBefore, 1);
+	EXPECT_EQ(CallbackCounts.OutNodeAfter, 1);
+	EXPECT_EQ(CallbackCounts.InNodeAfter, 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, Delete_Connection_OutNodeDeletesOwnSocketInSocketEvent_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	DisconnectionReactingNode* OutNode = nullptr;
+	DisconnectionReactingNode* InNode = nullptr;
+	CreateConnectedPairOfReactingNodes(LocalNodeArea, OutNode, InNode);
+	OutNode->ReactionToDisconnection = DisconnectionReactingNode::Reaction::DeleteOwnSocket;
+
+	DisconnectionCallbackCounts CallbackCounts;
+	CallbackCounts.Listen(LocalNodeArea, OutNode->GetID(), InNode->GetID());
+
+	EXPECT_TRUE(LocalNodeArea->TryToDisconnect(OutNode, 0, InNode, 0));
+
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 2);
+	// The in node is told first, so both nodes get their event.
+	EXPECT_EQ(InNode->DisconnectedEventCount, 1);
+	EXPECT_EQ(InNode->GetInputSocketCount(), 1);
+	EXPECT_TRUE(InNode->GetNodesConnectedToInput().empty());
+	EXPECT_EQ(OutNode->DisconnectedEventCount, 1);
+	EXPECT_EQ(OutNode->GetOutputSocketCount(), 0);
+
+	EXPECT_EQ(CallbackCounts.OutNodeBefore, 1);
+	EXPECT_EQ(CallbackCounts.InNodeBefore, 1);
+	EXPECT_EQ(CallbackCounts.OutNodeAfter, 1);
+	EXPECT_EQ(CallbackCounts.InNodeAfter, 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, Delete_Connection_InNodeDeletesItselfInSocketEvent_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	DisconnectionReactingNode* OutNode = nullptr;
+	DisconnectionReactingNode* InNode = nullptr;
+	CreateConnectedPairOfReactingNodes(LocalNodeArea, OutNode, InNode);
+	InNode->ReactionToDisconnection = DisconnectionReactingNode::Reaction::DeleteWholeNode;
+	const FEUUID InNodeID = InNode->GetID();
+
+	DisconnectionCallbackCounts CallbackCounts;
+	CallbackCounts.Listen(LocalNodeArea, OutNode->GetID(), InNodeID);
+
+	EXPECT_TRUE(LocalNodeArea->TryToDisconnect(OutNode, 0, InNode, 0));
+
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 1);
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(InNodeID), nullptr);
+	EXPECT_EQ(OutNode->DisconnectedEventCount, 0);
+	EXPECT_TRUE(OutNode->GetNodesConnectedToOutput().empty());
+
+	EXPECT_EQ(CallbackCounts.OutNodeBefore, 1);
+	EXPECT_EQ(CallbackCounts.InNodeBefore, 1);
+	EXPECT_EQ(CallbackCounts.OutNodeAfter, 1);
+	// The deleted node is not notified.
+	EXPECT_EQ(CallbackCounts.InNodeAfter, 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, Delete_Connection_OutNodeDeletesItselfInSocketEvent_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	DisconnectionReactingNode* OutNode = nullptr;
+	DisconnectionReactingNode* InNode = nullptr;
+	CreateConnectedPairOfReactingNodes(LocalNodeArea, OutNode, InNode);
+	OutNode->ReactionToDisconnection = DisconnectionReactingNode::Reaction::DeleteWholeNode;
+	const FEUUID OutNodeID = OutNode->GetID();
+
+	DisconnectionCallbackCounts CallbackCounts;
+	CallbackCounts.Listen(LocalNodeArea, OutNodeID, InNode->GetID());
+
+	EXPECT_TRUE(LocalNodeArea->TryToDisconnect(OutNode, 0, InNode, 0));
+
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 1);
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(OutNodeID), nullptr);
+	EXPECT_EQ(InNode->DisconnectedEventCount, 1);
+	EXPECT_TRUE(InNode->GetNodesConnectedToInput().empty());
+
+	EXPECT_EQ(CallbackCounts.OutNodeBefore, 1);
+	EXPECT_EQ(CallbackCounts.InNodeBefore, 1);
+	EXPECT_EQ(CallbackCounts.OutNodeAfter, 0);
+	EXPECT_EQ(CallbackCounts.InNodeAfter, 1);
+
+	NODE_SYSTEM.Clear();
+}

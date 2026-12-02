@@ -630,6 +630,115 @@ TEST(NodeSystemTests, CopyElementsTo_CallbackConnectsOtherPair_ReroutesStayOnCop
 	NODE_SYSTEM.Clear();
 }
 
+// The copied producer is deleted on its first connection, while its second connection is still to be copied.
+TEST(NodeSystemTests, CopyElementsTo_CallbackDeletesCopiedOutputNode_RestOfCopyIsFinished)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	Node* Producer = new Node();
+	Producer->SetName("Producer");
+	Producer->AddSocket(new NodeSocket(Producer, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(SourceArea->AddNode(Producer));
+
+	Node* FirstConsumer = new Node();
+	FirstConsumer->SetName("FirstConsumer");
+	FirstConsumer->AddSocket(new NodeSocket(FirstConsumer, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(SourceArea->AddNode(FirstConsumer));
+
+	Node* SecondConsumer = new Node();
+	SecondConsumer->SetName("SecondConsumer");
+	SecondConsumer->AddSocket(new NodeSocket(SecondConsumer, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(SourceArea->AddNode(SecondConsumer));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(Producer, 0, FirstConsumer, 0));
+	ASSERT_TRUE(SourceArea->TryToConnect(Producer, 0, SecondConsumer, 0));
+
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(TargetArea, nullptr);
+
+	int DeletedNodeCount = 0;
+	TargetArea->AddNodeEventCallback([&](Node*, NODE_EVENT EventType) {
+		if (EventType != NODE_EVENT::AFTER_CONNECTED)
+			return;
+
+		std::vector<Node*> CopiedProducers = TargetArea->GetNodesByName("Producer");
+		if (!CopiedProducers.empty() && TargetArea->Delete(CopiedProducers[0]))
+			DeletedNodeCount++;
+	});
+
+	NODE_SYSTEM.CopyElementsTo(SourceArea, TargetArea);
+
+	EXPECT_EQ(DeletedNodeCount, 1);
+	EXPECT_EQ(TargetArea->GetNodeCount(), 2);
+	EXPECT_TRUE(TargetArea->GetNodesByName("Producer").empty());
+	EXPECT_EQ(TargetArea->GetNodesByName("FirstConsumer").size(), 1);
+	EXPECT_EQ(TargetArea->GetNodesByName("SecondConsumer").size(), 1);
+	EXPECT_EQ(TargetArea->GetConnectionCount(), 0);
+
+	EXPECT_EQ(SourceArea->GetNodeCount(), 3);
+	EXPECT_EQ(SourceArea->GetConnectionCount(), 2);
+
+	NODE_SYSTEM.Clear();
+}
+
+// The copied consumer is deleted on its first connection, while the connection to its second input is still to be copied.
+TEST(NodeSystemTests, CopyElementsTo_CallbackDeletesCopiedInputNode_RestOfCopyIsFinished)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	Node* FirstProducer = new Node();
+	FirstProducer->SetName("FirstProducer");
+	FirstProducer->AddSocket(new NodeSocket(FirstProducer, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(SourceArea->AddNode(FirstProducer));
+
+	Node* SecondProducer = new Node();
+	SecondProducer->SetName("SecondProducer");
+	SecondProducer->AddSocket(new NodeSocket(SecondProducer, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(SourceArea->AddNode(SecondProducer));
+
+	Node* Consumer = new Node();
+	Consumer->SetName("Consumer");
+	Consumer->AddSocket(new NodeSocket(Consumer, "T", "first in", NodeSocket::SocketFlow::Input));
+	Consumer->AddSocket(new NodeSocket(Consumer, "T", "second in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(SourceArea->AddNode(Consumer));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(FirstProducer, 0, Consumer, 0));
+	ASSERT_TRUE(SourceArea->TryToConnect(SecondProducer, 0, Consumer, 1));
+
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(TargetArea, nullptr);
+
+	int DeletedNodeCount = 0;
+	TargetArea->AddNodeEventCallback([&](Node*, NODE_EVENT EventType) {
+		if (EventType != NODE_EVENT::AFTER_CONNECTED)
+			return;
+
+		std::vector<Node*> CopiedConsumers = TargetArea->GetNodesByName("Consumer");
+		if (!CopiedConsumers.empty() && TargetArea->Delete(CopiedConsumers[0]))
+			DeletedNodeCount++;
+	});
+
+	NODE_SYSTEM.CopyElementsTo(SourceArea, TargetArea);
+
+	EXPECT_EQ(DeletedNodeCount, 1);
+	EXPECT_EQ(TargetArea->GetNodeCount(), 2);
+	EXPECT_TRUE(TargetArea->GetNodesByName("Consumer").empty());
+	EXPECT_EQ(TargetArea->GetNodesByName("FirstProducer").size(), 1);
+	EXPECT_EQ(TargetArea->GetNodesByName("SecondProducer").size(), 1);
+	EXPECT_EQ(TargetArea->GetConnectionCount(), 0);
+
+	EXPECT_EQ(SourceArea->GetNodeCount(), 3);
+	EXPECT_EQ(SourceArea->GetConnectionCount(), 2);
+
+	NODE_SYSTEM.Clear();
+}
+
 // Copy and paste goes through the same saved representation as save and load.
 TEST(NodeSystemTests, CopyPaste_PreservesConnectionOrderOnSocket)
 {
