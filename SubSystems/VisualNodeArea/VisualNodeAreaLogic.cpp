@@ -830,6 +830,11 @@ bool NodeArea::TriggerSocketEvent(NodeSocket* CallerNodeSocket, NodeSocket* Trig
 	if (TriggeredNodeSocket->GetParent() == nullptr)
 		return false;
 
+	if (!NODE_SYSTEM.BeginExecutionEvent())
+		return false;
+
+	NodeSystem::ExecutionEventScope EventScope;
+
 #ifdef VISUAL_NODE_SYSTEM_BUILD_EXECUTION_FLOW_NODES
 	if (EventType == EXECUTE && Settings.bSaveExecutedNodes)
 		LastExecutedNodes.push_back(TriggeredNodeSocket->GetParent());
@@ -849,6 +854,11 @@ bool NodeArea::TriggerOrphanSocketEvent(Node* Node, NODE_SOCKET_EVENT EventType)
 
 	if (Node->GetParentArea() != this)
 		return false;
+
+	if (!NODE_SYSTEM.BeginExecutionEvent())
+		return false;
+
+	NodeSystem::ExecutionEventScope EventScope;
 
 #ifdef VISUAL_NODE_SYSTEM_BUILD_EXECUTION_FLOW_NODES
 	if (EventType == EXECUTE && Settings.bSaveExecutedNodes)

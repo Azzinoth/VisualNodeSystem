@@ -71,6 +71,9 @@ namespace VisNodeSys
 		Start
 	};
 
+// Default for the free stack in bytes that is kept as a reserve, with less than that the stack counts as nearly exhausted.
+#define NODE_STACK_RESERVE_SIZE (128 * 1024)
+
 	class VISUAL_NODE_SYSTEM_API NodeCore
 	{
 		SINGLETON_PRIVATE_PART(NodeCore)
@@ -79,6 +82,7 @@ namespace VisNodeSys
 		friend class NodeSystem;
 
 		bool bIsInTestMode = false;
+		size_t StackReserveSize = NODE_STACK_RESERVE_SIZE;
 
 		bool bIsFontsInitialized = false;
 		std::vector<ImFont*> Fonts;
@@ -153,6 +157,16 @@ namespace VisNodeSys
 		void SetTextureLoader(std::function<ImTextureID(const std::string&)> Loader);
 
 		void ShowToolTip(std::string Text) const;
+
+		// Size of the stack of the current thread and how much of it is still free, in bytes.
+		// Returns false if it can not be measured on this platform.
+		bool GetStackInformation(size_t& TotalSize, size_t& RemainingSize) const;
+		// True if the stack of the current thread is close to its end and deeper recursion should be stopped.
+		bool IsStackNearlyExhausted() const;
+
+		// Free stack in bytes that is kept as a reserve, NODE_STACK_RESERVE_SIZE by default is 128 * 1024.
+		size_t GetStackReserveSize() const;
+		void SetStackReserveSize(size_t NewValue);
 	};
 
 #ifdef VISUAL_NODE_SYSTEM_SHARED

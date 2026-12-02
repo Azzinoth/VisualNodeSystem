@@ -957,7 +957,9 @@ bool NodeArea::ExecuteNodeNetwork()
 		return false;
 
 	TriggerOrphanSocketEvent(EntryNode, EXECUTE);
-	return true;
+
+	// Execution that came close to the end of the stack was stopped before it finished.
+	return !NODE_SYSTEM.bExecutionStoppedByStackLimit;
 }
 
 std::vector<Node*> NodeArea::GetLastExecutedNodes() const

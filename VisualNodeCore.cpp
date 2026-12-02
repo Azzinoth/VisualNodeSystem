@@ -5,6 +5,12 @@
 #include <array>
 #include <mutex>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/stack.h>
+#elif defined(__APPLE__) || defined(__linux__)
+#include <pthread.h>
+#endif
+
 // Xlib defines macros such as None and Bool, so it is kept out of the public header.
 #ifdef __linux__
 #include <X11/Xlib.h>
@@ -478,4 +484,85 @@ void NodeCore::ShowToolTip(std::string Text) const
 		ImGui::TextUnformatted(Text.c_str());
 		ImGui::EndTooltip();
 	}
+}
+
+bool NodeCore::GetStackInformation(size_t& TotalSize, size_t& RemainingSize) const
+{
+	// On all supported platforms the stack grows towards lower addresses, address of a local variable shows how far it has grown.
+	char CurrentPositionMarker = 0;
+	const uintptr_t CurrentPosition = reinterpret_cast<uintptr_t>(&CurrentPositionMarker);
+
+	uintptr_t LowestAddress = 0;
+	uintptr_t HighestAddress = 0;
+
+#if defined(__EMSCRIPTEN__)
+	// Only the stack in linear memory can be measured, the call stack of the JavaScript engine is not visible from here.
+	LowestAddress = emscripten_stack_get_end();
+	HighestAddress = emscripten_stack_get_base();
+#elif defined(_WIN32)
+	ULONG_PTR LowLimit = 0;
+	ULONG_PTR HighLimit = 0;
+	GetCurrentThreadStackLimits(&LowLimit, &HighLimit);
+	LowestAddress = LowLimit;
+	HighestAddress = HighLimit;
+#elif defined(__APPLE__)
+	const pthread_t CurrentThread = pthread_self();
+	HighestAddress = reinterpret_cast<uintptr_t>(pthread_get_stackaddr_np(CurrentThread));
+	LowestAddress = HighestAddress - pthread_get_stacksize_np(CurrentThread);
+#elif defined(__linux__)
+	// For the main thread pthread_getattr_np reads /proc/self/maps, so the result is kept for each thread.
+	thread_local uintptr_t CachedLowestAddress = 0;
+	thread_local uintptr_t CachedHighestAddress = 0;
+	if (CachedHighestAddress == 0)
+	{
+		pthread_attr_t Attributes;
+		if (pthread_getattr_np(pthread_self(), &Attributes) != 0)
+			return false;
+
+		void* StackAddress = nullptr;
+		size_t StackSize = 0;
+		const int Result = pthread_attr_getstack(&Attributes, &StackAddress, &StackSize);
+		pthread_attr_destroy(&Attributes);
+		if (Result != 0)
+			return false;
+
+		CachedLowestAddress = reinterpret_cast<uintptr_t>(StackAddress);
+		CachedHighestAddress = CachedLowestAddress + StackSize;
+	}
+
+	LowestAddress = CachedLowestAddress;
+	HighestAddress = CachedHighestAddress;
+#else
+	return false;
+#endif
+
+	// Code that runs on a stack of its own (for example a fiber) is outside of the range reported for the thread.
+	if (CurrentPosition <= LowestAddress || CurrentPosition > HighestAddress)
+		return false;
+
+	TotalSize = HighestAddress - LowestAddress;
+	RemainingSize = CurrentPosition - LowestAddress;
+	return true;
+}
+
+bool NodeCore::IsStackNearlyExhausted() const
+{
+	size_t TotalSize = 0;
+	size_t RemainingSize = 0;
+	if (!GetStackInformation(TotalSize, RemainingSize))
+		return false;
+
+	// On some platforms the whole stack is smaller than the usual reserve.
+	const size_t Reserve = StackReserveSize < TotalSize / 4 ? StackReserveSize : TotalSize / 4;
+	return RemainingSize < Reserve;
+}
+
+size_t NodeCore::GetStackReserveSize() const
+{
+	return StackReserveSize;
+}
+
+void NodeCore::SetStackReserveSize(size_t NewValue)
+{
+	StackReserveSize = NewValue;
 }

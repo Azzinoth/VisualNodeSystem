@@ -68,6 +68,12 @@ namespace VisNodeSys
 
 		// Walks the SubAreaNode ownership graph and get rid of cycles.
 		void BreakSubAreaOwnershipCycles();
+
+		// Execution events of all areas are nested calls, a stop is remembered until the outermost event returns.
+		int ExecutionEventDepth = 0;
+		bool bExecutionStoppedByStackLimit = false;
+		bool BeginExecutionEvent();
+		struct ExecutionEventScope { ~ExecutionEventScope(); };
 	public:
 		SINGLETON_PUBLIC_PART(NodeSystem)
 
@@ -104,6 +110,9 @@ namespace VisNodeSys
 		// Will return a map where key is node area IDs and value is a list of of nodes that were executed last time in that area.
 		std::unordered_map<FEUUID, std::vector<Node*>> GetLastExecutedNodes(const FEUUID& StartingAreaID = FEUUID()) const;
 #endif
+
+		// True if the last execution or update was stopped before it finished because the stack was nearly exhausted (see NODE_STACK_RESERVE_SIZE).
+		bool WasLastExecutionStoppedByStackLimit() const;
 
 		bool MoveNodesTo(NodeArea* SourceNodeArea, NodeArea* TargetNodeArea, bool bSelectNodesAfterMovement = false);
 

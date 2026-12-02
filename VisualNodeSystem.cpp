@@ -1300,6 +1300,35 @@ void NodeSystem::OnNodeAreaFocusChanging(NodeArea* CurrentNodeArea, bool bNewFoc
 	}
 }
 
+bool NodeSystem::BeginExecutionEvent()
+{
+	// The outermost event starts a new run.
+	if (ExecutionEventDepth == 0)
+		bExecutionStoppedByStackLimit = false;
+
+	if (bExecutionStoppedByStackLimit)
+		return false;
+
+	if (NODE_CORE.IsStackNearlyExhausted())
+	{
+		bExecutionStoppedByStackLimit = true;
+		return false;
+	}
+
+	ExecutionEventDepth++;
+	return true;
+}
+
+NodeSystem::ExecutionEventScope::~ExecutionEventScope()
+{
+	NODE_SYSTEM.ExecutionEventDepth--;
+}
+
+bool NodeSystem::WasLastExecutionStoppedByStackLimit() const
+{
+	return bExecutionStoppedByStackLimit;
+}
+
 std::string NodeSystem::ToJson() const
 {
 	Json::Value Root;
@@ -1464,6 +1493,7 @@ void NodeSystem::Clear()
 
 	NodeAreaLinkRecords.clear();
 	NodeSocket::SocketTypeToColorAssociations.clear();
+	bExecutionStoppedByStackLimit = false;
 }
 
 bool NodeSystem::IsInAListOfAreas(const FEUUID& AreaID, const std::vector<FEUUID>& AreaIDList) const
