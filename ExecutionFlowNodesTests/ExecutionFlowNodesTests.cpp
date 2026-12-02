@@ -1,4 +1,6 @@
 #include "ExecutionFlowNodesTests.h"
+#include <cmath>
+#include <limits>
 using namespace VisNodeSys;
 
 // Using a fixed seed to make it easier to debug.
@@ -1186,6 +1188,133 @@ TEST(ExecutionFlowNodesTests, SaveLoad_BranchOutputWithTwoConnections_ExecutesSa
 		ExecutedAfterLoad.push_back(ExecutedNode->GetName());
 
 	EXPECT_EQ(ExecutedAfterLoad, ExecutedBeforeSave) << "Saved node network executes differently after load.";
+
+	NODE_SYSTEM.Clear();
+}
+
+// Power of a negative base with a fractional exponent is NaN. JSON has no NaN, it is saved as null.
+TEST(ExecutionFlowNodesTests, SaveLoad_VariableHoldsNaNAfterExecution_NodeAndConnectionsAreNotDropped)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	BeginNode* StartNode = new BeginNode();
+	FloatLiteralNode* Base = TEST_TOOLS.CreateFloatLiteralNode(-2.0f);
+	FloatLiteralNode* Exponent = TEST_TOOLS.CreateFloatLiteralNode(0.5f);
+	BaseArithmeticOperatorNode* Power = TEST_TOOLS.CreateBaseArithmeticOperatorNode(ArithmeticOperationType::POWER);
+	FloatVariableNode* Variable = TEST_TOOLS.CreateFloatVariableNode(1.0f);
+
+	ASSERT_TRUE(SourceArea->AddNode(StartNode));
+	ASSERT_TRUE(SourceArea->AddNode(Base));
+	ASSERT_TRUE(SourceArea->AddNode(Exponent));
+	ASSERT_TRUE(SourceArea->AddNode(Power));
+	ASSERT_TRUE(SourceArea->AddNode(Variable));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(Base, 0, Power, 1));
+	ASSERT_TRUE(SourceArea->TryToConnect(Exponent, 0, Power, 2));
+	ASSERT_TRUE(SourceArea->TryToConnect(Power, 0, Variable, 0));
+	ASSERT_TRUE(SourceArea->TryToConnect(Power, 1, Variable, 1));
+	ASSERT_TRUE(SourceArea->TryToConnect(StartNode, 0, Power, 0));
+
+	ASSERT_TRUE(SourceArea->SetExecutionEntryNode(StartNode));
+	ASSERT_TRUE(SourceArea->ExecuteNodeNetwork());
+	ASSERT_TRUE(std::isnan(Variable->GetData()));
+
+	const FEUUID VariableID = Variable->GetID();
+	const std::string SavedArea = SourceArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(SavedArea));
+	EXPECT_EQ(LoadedArea->GetNodeCount(), 5);
+	EXPECT_EQ(LoadedArea->GetConnectionCount(), 5);
+
+	Node* LoadedNode = LoadedArea->GetNodeByID(VariableID);
+	ASSERT_NE(LoadedNode, nullptr);
+	ASSERT_EQ(LoadedNode->GetType(), "FloatVariableNode");
+	EXPECT_TRUE(std::isnan(static_cast<FloatVariableNode*>(LoadedNode)->GetData()));
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(ExecutionFlowNodesTests, SaveLoad_NaNValues_FloatAndVectorNodesAreNotDropped)
+{
+	NODE_SYSTEM.Clear();
+
+	const float NaN = std::numeric_limits<float>::quiet_NaN();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	FloatLiteralNode* FloatLiteral = new FloatLiteralNode();
+	FloatLiteral->SetData(NaN);
+	FloatVariableNode* FloatVariable = new FloatVariableNode();
+	FloatVariable->SetData(NaN);
+	Vec2LiteralNode* Vec2Literal = new Vec2LiteralNode();
+	Vec2Literal->SetData(glm::vec2(NaN, 2.0f));
+	Vec2VariableNode* Vec2Variable = new Vec2VariableNode();
+	Vec2Variable->SetData(glm::vec2(1.0f, NaN));
+	Vec3LiteralNode* Vec3Literal = new Vec3LiteralNode();
+	Vec3Literal->SetData(glm::vec3(1.0f, NaN, 3.0f));
+	Vec3VariableNode* Vec3Variable = new Vec3VariableNode();
+	Vec3Variable->SetData(glm::vec3(1.0f, 2.0f, NaN));
+	Vec4LiteralNode* Vec4Literal = new Vec4LiteralNode();
+	Vec4Literal->SetData(glm::vec4(1.0f, 2.0f, NaN, 4.0f));
+	Vec4VariableNode* Vec4Variable = new Vec4VariableNode();
+	Vec4Variable->SetData(glm::vec4(1.0f, 2.0f, 3.0f, NaN));
+
+	const std::vector<Node*> SourceNodes = { FloatLiteral, FloatVariable, Vec2Literal, Vec2Variable, Vec3Literal, Vec3Variable, Vec4Literal, Vec4Variable };
+	for (size_t i = 0; i < SourceNodes.size(); i++)
+		ASSERT_TRUE(SourceArea->AddNode(SourceNodes[i]));
+
+	const std::string SavedArea = SourceArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(SavedArea));
+	EXPECT_EQ(LoadedArea->GetNodeCount(), 8);
+
+	ASSERT_EQ(LoadedArea->GetNodesByType<FloatLiteralNode>().size(), 1);
+	EXPECT_TRUE(std::isnan(LoadedArea->GetNodesByType<FloatLiteralNode>()[0]->GetData()));
+
+	ASSERT_EQ(LoadedArea->GetNodesByType<FloatVariableNode>().size(), 1);
+	EXPECT_TRUE(std::isnan(LoadedArea->GetNodesByType<FloatVariableNode>()[0]->GetData()));
+
+	ASSERT_EQ(LoadedArea->GetNodesByType<Vec2LiteralNode>().size(), 1);
+	const glm::vec2 LoadedVec2Literal = LoadedArea->GetNodesByType<Vec2LiteralNode>()[0]->GetData();
+	EXPECT_TRUE(std::isnan(LoadedVec2Literal.x));
+	EXPECT_EQ(LoadedVec2Literal.y, 2.0f);
+
+	ASSERT_EQ(LoadedArea->GetNodesByType<Vec2VariableNode>().size(), 1);
+	const glm::vec2 LoadedVec2Variable = LoadedArea->GetNodesByType<Vec2VariableNode>()[0]->GetData();
+	EXPECT_EQ(LoadedVec2Variable.x, 1.0f);
+	EXPECT_TRUE(std::isnan(LoadedVec2Variable.y));
+
+	ASSERT_EQ(LoadedArea->GetNodesByType<Vec3LiteralNode>().size(), 1);
+	const glm::vec3 LoadedVec3Literal = LoadedArea->GetNodesByType<Vec3LiteralNode>()[0]->GetData();
+	EXPECT_EQ(LoadedVec3Literal.x, 1.0f);
+	EXPECT_TRUE(std::isnan(LoadedVec3Literal.y));
+	EXPECT_EQ(LoadedVec3Literal.z, 3.0f);
+
+	ASSERT_EQ(LoadedArea->GetNodesByType<Vec3VariableNode>().size(), 1);
+	const glm::vec3 LoadedVec3Variable = LoadedArea->GetNodesByType<Vec3VariableNode>()[0]->GetData();
+	EXPECT_EQ(LoadedVec3Variable.y, 2.0f);
+	EXPECT_TRUE(std::isnan(LoadedVec3Variable.z));
+
+	ASSERT_EQ(LoadedArea->GetNodesByType<Vec4LiteralNode>().size(), 1);
+	const glm::vec4 LoadedVec4Literal = LoadedArea->GetNodesByType<Vec4LiteralNode>()[0]->GetData();
+	EXPECT_EQ(LoadedVec4Literal.y, 2.0f);
+	EXPECT_TRUE(std::isnan(LoadedVec4Literal.z));
+	EXPECT_EQ(LoadedVec4Literal.w, 4.0f);
+
+	ASSERT_EQ(LoadedArea->GetNodesByType<Vec4VariableNode>().size(), 1);
+	const glm::vec4 LoadedVec4Variable = LoadedArea->GetNodesByType<Vec4VariableNode>()[0]->GetData();
+	EXPECT_EQ(LoadedVec4Variable.z, 3.0f);
+	EXPECT_TRUE(std::isnan(LoadedVec4Variable.w));
 
 	NODE_SYSTEM.Clear();
 }
