@@ -35,7 +35,7 @@ namespace VisNodeSys
 
 		bool IsAlreadyConnected(NodeSocket* FirstSocket, NodeSocket* SecondSocket, const std::vector<Connection*>& Connections);
 		void ProcessConnections(const std::vector<NodeSocket*>& Sockets,
-								std::unordered_map<NodeSocket*, NodeSocket*>& OldToNewSocket,
+								std::unordered_map<NodeSocket*, std::pair<FEUUID, FEUUID>>& OldToNewSocket,
 								NodeArea* TargetArea, size_t NodeShift, const std::vector<Node*>& SourceNodes);
 		void CopyNodesInternal(const std::vector<Node*>& SourceNodes, NodeArea* TargetArea, const size_t NodeShift = 0);
 

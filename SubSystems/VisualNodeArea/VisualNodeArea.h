@@ -404,6 +404,7 @@ namespace VisNodeSys
 		std::vector<Connection*> GetAllConnections(const NodeSocket* Socket) const;
 		std::vector<Connection*> GetAllConnections(const Node* Node) const;
 		Connection* GetConnection(const NodeSocket* FirstSocket, const NodeSocket* SecondSocket) const;
+		NodeSocket* GetSocketByID(const FEUUID& NodeID, const FEUUID& SocketID) const;
 		bool Delete(Connection* Connection);
 		bool DeleteAllConnections(const Node* Node);
 

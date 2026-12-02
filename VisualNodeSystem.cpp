@@ -515,9 +515,18 @@ bool NodeSystem::IsAlreadyConnected(NodeSocket* FirstSocket, NodeSocket* SecondS
 }
 
 void NodeSystem::ProcessConnections(const std::vector<NodeSocket*>& Sockets,
-									std::unordered_map<NodeSocket*, NodeSocket*>& OldToNewSocket,
+									std::unordered_map<NodeSocket*, std::pair<FEUUID, FEUUID>>& OldToNewSocket,
 									NodeArea* TargetArea, size_t NodeShift, const std::vector<Node*>& SourceNodes)
 {
+	// Callbacks of the target area may delete copied nodes or their sockets, so a copy is found by IDs before each use.
+	auto GetCopiedSocket = [&](NodeSocket* OldSocket) -> NodeSocket* {
+		auto Record = OldToNewSocket.find(OldSocket);
+		if (Record == OldToNewSocket.end())
+			return nullptr;
+
+		return TargetArea->GetSocketByID(Record->second.first, Record->second.second);
+	};
+
 	// Find the source area from the first valid source node.
 	NodeArea* SourceArea = nullptr;
 	for (size_t i = 0; i < SourceNodes.size(); i++)
@@ -542,7 +551,6 @@ void NodeSystem::ProcessConnections(const std::vector<NodeSocket*>& Sockets,
 		if (OldToNewSocket.find(CurrentSocket) == OldToNewSocket.end())
 			continue;
 
-		NodeSocket* NewCurrentSocket = OldToNewSocket[CurrentSocket];
 		for (const auto& ConnectedSocket : CurrentSocket->ConnectedSockets)
 		{
 			if (ConnectedSocket == nullptr || ConnectedSocket->GetParent() == nullptr)
@@ -550,10 +558,11 @@ void NodeSystem::ProcessConnections(const std::vector<NodeSocket*>& Sockets,
 
 			if (Node::IsNodeWithIDInList(ConnectedSocket->GetParent()->GetID(), SourceNodes))
 			{
-				if (OldToNewSocket.find(ConnectedSocket) == OldToNewSocket.end())
+				NodeSocket* NewCurrentSocket = GetCopiedSocket(CurrentSocket);
+				NodeSocket* NewConnectedSocket = GetCopiedSocket(ConnectedSocket);
+				if (NewCurrentSocket == nullptr || NewConnectedSocket == nullptr)
 					continue;
 
-				NodeSocket* NewConnectedSocket = OldToNewSocket[ConnectedSocket];
 				// Check if we have already established this connection.
 				if (!IsAlreadyConnected(NewCurrentSocket, NewConnectedSocket, TargetArea->Connections))
 				{
@@ -583,16 +592,10 @@ void NodeSystem::ProcessConnections(const std::vector<NodeSocket*>& Sockets,
 							NewReroute->Position = OldReroute->Position;
 
 							if (OldReroute->BeginSocket != nullptr)
-							{
-								if (OldToNewSocket.find(OldReroute->BeginSocket) != OldToNewSocket.end())
-									NewReroute->BeginSocket = OldToNewSocket[OldReroute->BeginSocket];
-							}
+								NewReroute->BeginSocket = GetCopiedSocket(OldReroute->BeginSocket);
 
 							if (OldReroute->EndSocket != nullptr)
-							{
-								if (OldToNewSocket.find(OldReroute->EndSocket) != OldToNewSocket.end())
-									NewReroute->EndSocket = OldToNewSocket[OldReroute->EndSocket];
-							}
+								NewReroute->EndSocket = GetCopiedSocket(OldReroute->EndSocket);
 
 							// Associate old to new
 							OldToNewRerouteNode[OldConnection->RerouteNodes[j]] = NewReroute;
@@ -621,7 +624,8 @@ void NodeSystem::CopyNodesInternal(const std::vector<Node*>& SourceNodes, NodeAr
 {
 	// Copy all nodes to new node area.
 	std::unordered_map<Node*, Node*> OldToNewNode;
-	std::unordered_map<NodeSocket*, NodeSocket*> OldToNewSocket;
+	// New node ID and new socket ID, pointers to the copies would not survive a callback that deletes a copied node.
+	std::unordered_map<NodeSocket*, std::pair<FEUUID, FEUUID>> OldToNewSocket;
 	for (size_t i = 0; i < SourceNodes.size(); i++)
 	{
 		if (SourceNodes[i] == nullptr)
@@ -654,10 +658,10 @@ void NodeSystem::CopyNodesInternal(const std::vector<Node*>& SourceNodes, NodeAr
 		OldToNewNode[SourceNodes[i]] = CopyOfNode;
 
 		for (size_t j = 0; j < SourceNodes[i]->Input.size(); j++)
-			OldToNewSocket[SourceNodes[i]->Input[j]] = CopyOfNode->Input[j];
+			OldToNewSocket[SourceNodes[i]->Input[j]] = std::make_pair(CopyOfNode->GetID(), CopyOfNode->Input[j]->GetID());
 
 		for (size_t j = 0; j < SourceNodes[i]->Output.size(); j++)
-			OldToNewSocket[SourceNodes[i]->Output[j]] = CopyOfNode->Output[j];
+			OldToNewSocket[SourceNodes[i]->Output[j]] = std::make_pair(CopyOfNode->GetID(), CopyOfNode->Output[j]->GetID());
 	}
 
 	// Recreate all connections.

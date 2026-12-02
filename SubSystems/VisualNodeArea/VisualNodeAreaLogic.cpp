@@ -123,6 +123,12 @@ Connection* NodeArea::GetConnection(const NodeSocket* FirstSocket, const NodeSoc
 	return nullptr;
 }
 
+NodeSocket* NodeArea::GetSocketByID(const FEUUID& NodeID, const FEUUID& SocketID) const
+{
+	Node* ParentNode = GetNodeByID(NodeID);
+	return ParentNode != nullptr ? ParentNode->GetSocketByID(SocketID) : nullptr;
+}
+
 bool NodeArea::Delete(Connection* Connection)
 {
 	if (Connection == nullptr)
@@ -190,24 +196,31 @@ bool NodeArea::Delete(Connection* Connection)
 			return true;
 	}
 
+	// SocketEvent of a node may delete its socket or the node itself,
+	// so the connection is removed before the nodes are told and both sockets are found by IDs before each use.
+	const FEUUID InNodeID = Connection->In->Parent->GetID();
+	const FEUUID InSocketID = Connection->In->GetID();
+	const FEUUID OutNodeID = Connection->Out->Parent->GetID();
+	const FEUUID OutSocketID = Connection->Out->GetID();
+
+	bool bShouldNotifyInNode = false;
 	for (int i = 0; i < static_cast<int>(Connection->In->ConnectedSockets.size()); i++)
 	{
 		if (Connection->In->ConnectedSockets[i] == Connection->Out)
 		{
 			Connection->In->ConnectedSockets.erase(Connection->In->ConnectedSockets.begin() + i, Connection->In->ConnectedSockets.begin() + i + 1);
-			// FE_TO_DO : Add some variation of disconnected event, like DISCONNECTED_INCOMING
-			Connection->In->Parent->SocketEvent(Connection->In, Connection->Out, bClearing ? DESTRUCTION : DISCONNECTED);
+			bShouldNotifyInNode = true;
 			i--;
 		}
 	}
 
+	bool bShouldNotifyOutNode = false;
 	for (int i = 0; i < static_cast<int>(Connection->Out->ConnectedSockets.size()); i++)
 	{
 		if (Connection->Out->ConnectedSockets[i] == Connection->In)
 		{
 			Connection->Out->ConnectedSockets.erase(Connection->Out->ConnectedSockets.begin() + i, Connection->Out->ConnectedSockets.begin() + i + 1);
-			// FE_TO_DO : Add some variation of disconnected event, like DISCONNECTED_OUTGOING
-			Connection->Out->Parent->SocketEvent(Connection->Out, Connection->In, bClearing ? DESTRUCTION : DISCONNECTED);
+			bShouldNotifyOutNode = true;
 			i--;
 		}
 	}
@@ -220,6 +233,26 @@ bool NodeArea::Delete(Connection* Connection)
 			Connections.erase(Connections.begin() + i, Connections.begin() + i + 1);
 			break;
 		}
+	}
+
+	// A node is told only while sockets of both ends exist.
+	const NODE_SOCKET_EVENT EventType = bClearing ? DESTRUCTION : DISCONNECTED;
+	if (bShouldNotifyInNode)
+	{
+		NodeSocket* InSocket = GetSocketByID(InNodeID, InSocketID);
+		NodeSocket* OutSocket = GetSocketByID(OutNodeID, OutSocketID);
+		// FE_TO_DO : Add some variation of disconnected event, like DISCONNECTED_INCOMING
+		if (InSocket != nullptr && OutSocket != nullptr)
+			InSocket->Parent->SocketEvent(InSocket, OutSocket, EventType);
+	}
+
+	if (bShouldNotifyOutNode)
+	{
+		NodeSocket* InSocket = GetSocketByID(InNodeID, InSocketID);
+		NodeSocket* OutSocket = GetSocketByID(OutNodeID, OutSocketID);
+		// FE_TO_DO : Add some variation of disconnected event, like DISCONNECTED_OUTGOING
+		if (InSocket != nullptr && OutSocket != nullptr)
+			OutSocket->Parent->SocketEvent(OutSocket, InSocket, EventType);
 	}
 
 	if (!bClearing)
@@ -596,10 +629,8 @@ bool NodeArea::TryToConnect(const Node* OutNode, const size_t OutNodeSocketIndex
 		const FEUUID InSocketID = InSocket->GetID();
 
 		auto RevalidateSockets = [&]() -> bool {
-			Node* CurrentOutNode = GetNodeByID(OutNodeID);
-			Node* CurrentInNode = GetNodeByID(InNodeID);
-			OutSocket = CurrentOutNode != nullptr ? CurrentOutNode->GetSocketByID(OutSocketID) : nullptr;
-			InSocket = CurrentInNode != nullptr ? CurrentInNode->GetSocketByID(InSocketID) : nullptr;
+			OutSocket = GetSocketByID(OutNodeID, OutSocketID);
+			InSocket = GetSocketByID(InNodeID, InSocketID);
 
 			return OutSocket != nullptr && InSocket != nullptr;
 		};
