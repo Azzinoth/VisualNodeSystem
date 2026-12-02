@@ -594,3 +594,68 @@ TEST(NodeSystemLoadTest, LegacySave_RerouteNodesGroupCommentsAndEntryNode)
 	ExpectLegacyIDsConverted(OriginalIDs, LegacyIDs);
 	NODE_SYSTEM.Clear();
 }
+
+// Library(before v0.4.1) built without execution flow nodes saved areas without nodes as "Nodes":null, such areas were dropped on load.
+TEST(NodeSystemLoadTest, Load_AreasWithNullNodes_AreNotDropped)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* EmptyArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(EmptyArea, nullptr);
+	EmptyArea->SetName("Empty");
+	const FEUUID EmptyAreaID = EmptyArea->GetID();
+
+	NodeArea* CommentsOnlyArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(CommentsOnlyArea, nullptr);
+	CommentsOnlyArea->SetName("Notes");
+	ASSERT_TRUE(CommentsOnlyArea->AddGroupComment(new GroupComment()));
+	const FEUUID CommentsOnlyAreaID = CommentsOnlyArea->GetID();
+
+	NodeArea* AreaWithNode = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(AreaWithNode, nullptr);
+	AreaWithNode->SetName("WithNode");
+	ASSERT_TRUE(AreaWithNode->AddNode(new Node()));
+	const FEUUID AreaWithNodeID = AreaWithNode->GetID();
+
+	auto ParseJson = [](const std::string& Text, Json::Value& Result) {
+		JSONCPP_STRING Error;
+		Json::CharReaderBuilder Builder;
+		const std::unique_ptr<Json::CharReader> Reader(Builder.newCharReader());
+		return Reader->parse(Text.c_str(), Text.c_str() + Text.size(), &Result, &Error);
+	};
+
+	Json::Value Root;
+	ASSERT_TRUE(ParseJson(NODE_SYSTEM.ToJson(), Root));
+
+	// Every area is stored as JSON text inside the system JSON.
+	Json::StreamWriterBuilder WriterBuilder;
+	for (const FEUUID& AreaID : { EmptyAreaID, CommentsOnlyAreaID })
+	{
+		const std::string AreaKey = ToString(AreaID);
+		ASSERT_TRUE(Root["NodeAreas"].isMember(AreaKey));
+		ASSERT_TRUE(Root["NodeAreas"][AreaKey].isString());
+
+		Json::Value AreaRoot;
+		ASSERT_TRUE(ParseJson(Root["NodeAreas"][AreaKey].asString(), AreaRoot));
+		AreaRoot["Nodes"] = Json::Value(Json::nullValue);
+		Root["NodeAreas"][AreaKey] = Json::writeString(WriterBuilder, AreaRoot);
+	}
+
+	ASSERT_TRUE(NODE_SYSTEM.LoadFromJson(Json::writeString(WriterBuilder, Root)));
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 3);
+
+	NodeArea* LoadedEmptyArea = NODE_SYSTEM.GetNodeAreaByID(EmptyAreaID);
+	ASSERT_NE(LoadedEmptyArea, nullptr);
+	EXPECT_EQ(LoadedEmptyArea->GetName(), "Empty");
+
+	NodeArea* LoadedCommentsOnlyArea = NODE_SYSTEM.GetNodeAreaByID(CommentsOnlyAreaID);
+	ASSERT_NE(LoadedCommentsOnlyArea, nullptr);
+	EXPECT_EQ(LoadedCommentsOnlyArea->GetName(), "Notes");
+	EXPECT_EQ(LoadedCommentsOnlyArea->GetGroupCommentCount(), 1);
+
+	NodeArea* LoadedAreaWithNode = NODE_SYSTEM.GetNodeAreaByID(AreaWithNodeID);
+	ASSERT_NE(LoadedAreaWithNode, nullptr);
+	EXPECT_EQ(LoadedAreaWithNode->GetNodeCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}

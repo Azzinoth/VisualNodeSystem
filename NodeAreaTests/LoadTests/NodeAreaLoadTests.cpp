@@ -1789,3 +1789,41 @@ TEST(NodeAreaLoadTest, SaveLoad_PreservesConnectionOrderOnSocket)
 
 	NODE_SYSTEM.Clear();
 }
+
+// Library(before v0.4.1) built without execution flow nodes saved an area without nodes as "Nodes":null.
+TEST(NodeAreaLoadTest, LoadFromJson_NodesIsNull_LoadsAreaWithoutNodes)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+	SourceArea->SetName("Notes");
+	GroupComment* NewGroupComment = new GroupComment();
+	NewGroupComment->SetCaption("Remember");
+	ASSERT_TRUE(SourceArea->AddGroupComment(NewGroupComment));
+	const FEUUID SourceAreaID = SourceArea->GetID();
+
+	const std::string OriginalJson = SourceArea->ToJson();
+	Json::Value Root;
+	JSONCPP_STRING Error;
+	Json::CharReaderBuilder Builder;
+	const std::unique_ptr<Json::CharReader> Reader(Builder.newCharReader());
+	ASSERT_EQ(Reader->parse(OriginalJson.c_str(), OriginalJson.c_str() + OriginalJson.size(), &Root, &Error), true);
+
+	Root["Nodes"] = Json::Value(Json::nullValue);
+	Json::StreamWriterBuilder WriterBuilder;
+	const std::string EditedJson = Json::writeString(WriterBuilder, Root);
+
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(EditedJson));
+	EXPECT_EQ(LoadedArea->GetID(), SourceAreaID);
+	EXPECT_EQ(LoadedArea->GetName(), "Notes");
+	EXPECT_EQ(LoadedArea->GetNodeCount(), 0);
+	EXPECT_EQ(LoadedArea->GetGroupCommentCount(), 1);
+	EXPECT_EQ(LoadedArea->GetGroupCommentsByName("Remember").size(), 1);
+
+	NODE_SYSTEM.Clear();
+}
