@@ -1118,3 +1118,74 @@ TEST(ExecutionFlowNodesTests, ComparisonNode_MultiTypeProducer_ResolvesProducerT
 
 	NODE_SYSTEM.Clear();
 }
+
+// BranchNode executes only the first node connected to its output.
+// Its two connections are the third and the eleventh in the area (keys "2" and "10" in the saved file).
+TEST(ExecutionFlowNodesTests, SaveLoad_BranchOutputWithTwoConnections_ExecutesSameNodeAfterLoad)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+	SourceArea->SetSaveExecutedNodes(true);
+
+	BeginNode* StartNode = new BeginNode();
+	ASSERT_TRUE(SourceArea->AddNode(StartNode));
+	BranchNode* Branch = new BranchNode();
+	Branch->SetName("Branch");
+	ASSERT_TRUE(SourceArea->AddNode(Branch));
+	BoolLiteralNode* Condition = TEST_TOOLS.CreateBoolLiteralNode(true);
+	ASSERT_TRUE(SourceArea->AddNode(Condition));
+
+	BoolVariableNode* FirstTarget = new BoolVariableNode();
+	FirstTarget->SetName("First target");
+	ASSERT_TRUE(SourceArea->AddNode(FirstTarget));
+	BoolVariableNode* SecondTarget = new BoolVariableNode();
+	SecondTarget->SetName("Second target");
+	ASSERT_TRUE(SourceArea->AddNode(SecondTarget));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(StartNode, 0, Branch, 0));
+	ASSERT_TRUE(SourceArea->TryToConnect(Condition, 0, Branch, 1));
+	ASSERT_TRUE(SourceArea->TryToConnect(Branch, 0, FirstTarget, 0));
+
+	// Unrelated connections, they are never executed.
+	for (int i = 0; i < 7; i++)
+	{
+		BoolVariableNode* UnrelatedOutNode = new BoolVariableNode();
+		ASSERT_TRUE(SourceArea->AddNode(UnrelatedOutNode));
+		BoolVariableNode* UnrelatedInNode = new BoolVariableNode();
+		ASSERT_TRUE(SourceArea->AddNode(UnrelatedInNode));
+		ASSERT_TRUE(SourceArea->TryToConnect(UnrelatedOutNode, 0, UnrelatedInNode, 0));
+	}
+
+	ASSERT_EQ(SourceArea->GetConnectionCount(), 10);
+	ASSERT_TRUE(SourceArea->TryToConnect(Branch, 0, SecondTarget, 0));
+
+	ASSERT_TRUE(SourceArea->SetExecutionEntryNode(StartNode));
+	ASSERT_TRUE(SourceArea->ExecuteNodeNetwork());
+
+	std::vector<std::string> ExecutedBeforeSave;
+	for (Node* ExecutedNode : SourceArea->GetLastExecutedNodes())
+		ExecutedBeforeSave.push_back(ExecutedNode->GetName());
+
+	ASSERT_FALSE(ExecutedBeforeSave.empty());
+	ASSERT_EQ(ExecutedBeforeSave.back(), "First target");
+
+	const std::string SavedArea = SourceArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(SavedArea));
+	ASSERT_EQ(LoadedArea->GetConnectionCount(), 11);
+	LoadedArea->SetSaveExecutedNodes(true);
+	ASSERT_TRUE(LoadedArea->ExecuteNodeNetwork());
+
+	std::vector<std::string> ExecutedAfterLoad;
+	for (Node* ExecutedNode : LoadedArea->GetLastExecutedNodes())
+		ExecutedAfterLoad.push_back(ExecutedNode->GetName());
+
+	EXPECT_EQ(ExecutedAfterLoad, ExecutedBeforeSave) << "Saved node network executes differently after load.";
+
+	NODE_SYSTEM.Clear();
+}

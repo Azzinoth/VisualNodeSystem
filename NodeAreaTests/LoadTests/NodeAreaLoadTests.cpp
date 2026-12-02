@@ -1667,3 +1667,125 @@ TEST(NodeAreaLoadTest, LoadFromJson_OwnSavedData_IntoSameArea_Succeeds)
 
 	NODE_SYSTEM.Clear();
 }
+
+static std::vector<std::string> GetNodeNames(const std::vector<Node*>& Nodes)
+{
+	std::vector<std::string> Result;
+	for (size_t i = 0; i < Nodes.size(); i++)
+		Result.push_back(Nodes[i]->GetName());
+
+	return Result;
+}
+
+// Keys of saved nodes are "0", "1", ... "10", "11", they have to be loaded in numeric order, not in alphabetical one.
+TEST(NodeAreaLoadTest, SaveLoad_PreservesNodeOrder)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	for (int i = 0; i < 12; i++)
+	{
+		Node* NewNode = new Node();
+		NewNode->SetName(std::to_string(i));
+		ASSERT_TRUE(SourceArea->AddNode(NewNode));
+	}
+
+	std::vector<Node*> NodesBeforeSave;
+	SourceArea->RunOnEachNode([&](Node* CurrentNode) { NodesBeforeSave.push_back(CurrentNode); });
+	const std::vector<std::string> NamesBeforeSave = GetNodeNames(NodesBeforeSave);
+
+	const std::string SavedArea = SourceArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(SavedArea));
+	ASSERT_EQ(LoadedArea->GetNodeCount(), 12);
+
+	std::vector<Node*> NodesAfterLoad;
+	LoadedArea->RunOnEachNode([&](Node* CurrentNode) { NodesAfterLoad.push_back(CurrentNode); });
+	EXPECT_EQ(GetNodeNames(NodesAfterLoad), NamesBeforeSave);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaLoadTest, SaveLoad_PreservesGroupCommentOrder)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	for (int i = 0; i < 12; i++)
+	{
+		GroupComment* NewGroupComment = new GroupComment();
+		NewGroupComment->SetCaption("Comment");
+		NewGroupComment->SetPosition(ImVec2(static_cast<float>(i), 0.0f));
+		ASSERT_TRUE(SourceArea->AddGroupComment(NewGroupComment));
+	}
+
+	auto GetGroupCommentOrder = [](NodeArea* Area) {
+		std::vector<int> Result;
+		for (GroupComment* CurrentGroupComment : Area->GetGroupCommentsByName("Comment"))
+			Result.push_back(static_cast<int>(CurrentGroupComment->GetPosition().x));
+
+		return Result;
+	};
+
+	const std::vector<int> OrderBeforeSave = GetGroupCommentOrder(SourceArea);
+	ASSERT_EQ(OrderBeforeSave.size(), 12);
+
+	const std::string SavedArea = SourceArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(SavedArea));
+	ASSERT_EQ(LoadedArea->GetGroupCommentCount(), 12);
+
+	EXPECT_EQ(GetGroupCommentOrder(LoadedArea), OrderBeforeSave);
+
+	NODE_SYSTEM.Clear();
+}
+
+// Order of connections on a socket is important, standard nodes execute connected nodes in that order, or use only the first one.
+TEST(NodeAreaLoadTest, SaveLoad_PreservesConnectionOrderOnSocket)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	Node* SourceNode = new Node();
+	SourceNode->SetName("Source");
+	ASSERT_TRUE(SourceNode->AddSocket(new NodeSocket(SourceNode, "EXECUTE", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(SourceArea->AddNode(SourceNode));
+
+	for (int i = 0; i < 12; i++)
+	{
+		Node* TargetNode = new Node();
+		TargetNode->SetName(std::to_string(i));
+		ASSERT_TRUE(TargetNode->AddSocket(new NodeSocket(TargetNode, "EXECUTE", "in", NodeSocket::SocketFlow::Input)));
+		ASSERT_TRUE(SourceArea->AddNode(TargetNode));
+		ASSERT_TRUE(SourceArea->TryToConnect(SourceNode, 0, TargetNode, 0));
+	}
+
+	const std::vector<std::string> NamesBeforeSave = GetNodeNames(SourceNode->GetNodesConnectedToOutput());
+	ASSERT_EQ(NamesBeforeSave.size(), 12);
+
+	const std::string SavedArea = SourceArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(SavedArea));
+	ASSERT_EQ(LoadedArea->GetConnectionCount(), 12);
+
+	std::vector<Node*> LoadedSourceNodes = LoadedArea->GetNodesByName("Source");
+	ASSERT_EQ(LoadedSourceNodes.size(), 1);
+	EXPECT_EQ(GetNodeNames(LoadedSourceNodes[0]->GetNodesConnectedToOutput()), NamesBeforeSave);
+
+	NODE_SYSTEM.Clear();
+}

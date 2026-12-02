@@ -629,3 +629,50 @@ TEST(NodeSystemTests, CopyElementsTo_CallbackConnectsOtherPair_ReroutesStayOnCop
 
 	NODE_SYSTEM.Clear();
 }
+
+// Copy and paste goes through the same saved representation as save and load.
+TEST(NodeSystemTests, CopyPaste_PreservesConnectionOrderOnSocket)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	std::vector<Node*> NodesToCopy;
+	Node* SourceNode = new Node();
+	SourceNode->SetName("Source");
+	ASSERT_TRUE(SourceNode->AddSocket(new NodeSocket(SourceNode, "EXECUTE", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(SourceArea->AddNode(SourceNode));
+	NodesToCopy.push_back(SourceNode);
+
+	for (int i = 0; i < 12; i++)
+	{
+		Node* TargetNode = new Node();
+		TargetNode->SetName(std::to_string(i));
+		ASSERT_TRUE(TargetNode->AddSocket(new NodeSocket(TargetNode, "EXECUTE", "in", NodeSocket::SocketFlow::Input)));
+		ASSERT_TRUE(SourceArea->AddNode(TargetNode));
+		ASSERT_TRUE(SourceArea->TryToConnect(SourceNode, 0, TargetNode, 0));
+		NodesToCopy.push_back(TargetNode);
+	}
+
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(TargetArea, nullptr);
+	TEST_TOOLS.SimulateCopyPasteNodes(NodesToCopy, TargetArea);
+	ASSERT_EQ(TargetArea->GetNodeCount(), 13);
+	ASSERT_EQ(TargetArea->GetConnectionCount(), 12);
+
+	std::vector<Node*> PastedSourceNodes = TargetArea->GetNodesByName("Source");
+	ASSERT_EQ(PastedSourceNodes.size(), 1);
+
+	std::vector<std::string> OriginalOrder;
+	for (Node* ConnectedNode : SourceNode->GetNodesConnectedToOutput())
+		OriginalOrder.push_back(ConnectedNode->GetName());
+
+	std::vector<std::string> PastedOrder;
+	for (Node* ConnectedNode : PastedSourceNodes[0]->GetNodesConnectedToOutput())
+		PastedOrder.push_back(ConnectedNode->GetName());
+
+	EXPECT_EQ(PastedOrder, OriginalOrder);
+
+	NODE_SYSTEM.Clear();
+}
