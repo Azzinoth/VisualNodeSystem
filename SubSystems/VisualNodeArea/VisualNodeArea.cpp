@@ -215,7 +215,7 @@ std::string NodeArea::ToJson() const
 	Root["ID"] = ToString(GetID());
 	Root["Name"] = GetName();
 
-	Json::Value NodesData;
+	Json::Value NodesData(Json::objectValue);
 	for (size_t i = 0; i < Nodes.size(); i++)
 	{
 		NodesData[std::to_string(i)] = Nodes[i]->ToJson();
@@ -363,7 +363,8 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 	if (!Root.isMember("Nodes"))
 		return false;
 
-	if (!Root["Nodes"].isObject())
+	// Default builds of earlier versions(before v0.4.1) saved an area without nodes as "Nodes":null.
+	if (!Root["Nodes"].isNull() && !Root["Nodes"].isObject())
 		return false;
 
 	if (Root.isMember("ID") && Root["ID"].isString())
