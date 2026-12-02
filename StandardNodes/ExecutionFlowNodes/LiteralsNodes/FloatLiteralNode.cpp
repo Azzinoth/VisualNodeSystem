@@ -45,10 +45,8 @@ bool FloatLiteralNode::FromJson(const Json::Value& Json)
 	if (!bResult)
 		return false;
 
-	if (!Json.isMember("Value") || !Json["Value"].isNumeric())
+	if (!Json.isMember("Value") || !ReadFloatFromJson(Json["Value"], Data))
 		return false;
-
-	Data = Json["Value"].asFloat();
 
 	// Here I am restoring the output data function.
 	// Because the function is not serializable, I have to set it manually.

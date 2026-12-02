@@ -79,6 +79,8 @@ namespace VisNodeSys
 		void UpdateClientRegion();
 
 		static bool IsNodeWithIDInList(const FEUUID& ID, std::vector<Node*> List);
+		// JSON has no NaN, it is saved as null and is read back as NaN.
+		static bool ReadFloatFromJson(const Json::Value& Value, float& Result);
 
 		void SetToDefaultState();
 	public:

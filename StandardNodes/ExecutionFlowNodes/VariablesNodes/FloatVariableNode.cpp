@@ -56,10 +56,8 @@ bool FloatVariableNode::FromJson(const Json::Value& Json)
 	if (!Json.isMember("Value"))
 		return false;
 
-	if (!Json["Value"].isNumeric())
+	if (!ReadFloatFromJson(Json["Value"], Data))
 		return false;
-
-	Data = Json["Value"].asFloat();
 
 	// Here I am restoring the output data function.
 	// Because the function is not serializable, I have to set it manually.

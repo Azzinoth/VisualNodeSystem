@@ -1,6 +1,7 @@
 #include "VisualNode.h"
 #include "VisualNodeFactory.h"
 #include "VisualNodeSystem.h"
+#include <limits>
 using namespace VisNodeSys;
 
 Node::Node(const FEUUID& ID)
@@ -623,6 +624,21 @@ bool Node::IsNodeWithIDInList(const FEUUID& ID, const std::vector<Node*> List)
 	}
 
 	return false;
+}
+
+bool Node::ReadFloatFromJson(const Json::Value& Value, float& Result)
+{
+	if (Value.isNull())
+	{
+		Result = std::numeric_limits<float>::quiet_NaN();
+		return true;
+	}
+
+	if (!Value.isNumeric())
+		return false;
+
+	Result = Value.asFloat();
+	return true;
 }
 
 NodeSocket* Node::GetSocketByID(const FEUUID& SocketID) const

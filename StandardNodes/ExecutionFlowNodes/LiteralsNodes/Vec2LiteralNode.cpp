@@ -51,11 +51,8 @@ bool Vec2LiteralNode::FromJson(const Json::Value& Json)
 	if (!Json.isMember("ValueX") || !Json.isMember("ValueY"))
 		return false;
 
-	if (!Json["ValueX"].isNumeric() || !Json["ValueY"].isNumeric())
+	if (!ReadFloatFromJson(Json["ValueX"], Data.x) || !ReadFloatFromJson(Json["ValueY"], Data.y))
 		return false;
-
-	Data.x = Json["ValueX"].asFloat();
-	Data.y = Json["ValueY"].asFloat();
 
 	// Here I am restoring the output data function.
 	// Because the function is not serializable, I have to set it manually.
