@@ -384,8 +384,10 @@ void NodeArea::DeleteNodeInternal(const Node* Node, int Index)
 	LastExecutedNodes.erase(std::remove(LastExecutedNodes.begin(), LastExecutedNodes.end(), Nodes[Index]), LastExecutedNodes.end());
 #endif
 
-	delete Nodes[Index];
+	// Node is removed from the list before it is destroyed, destruction of a node can delete other nodes of this area and shift indices.
+	VisNodeSys::Node* NodeToDelete = Nodes[Index];
 	Nodes.erase(Nodes.begin() + Index, Nodes.begin() + Index + 1);
+	delete NodeToDelete;
 }
 
 void NodeArea::RemoveStaleSelectionAndHoverReferences()
