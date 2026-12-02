@@ -729,14 +729,10 @@ ImVec2 NodeArea::GetAllElementsAABBCenter() const
 
 ImVec2 NodeArea::GetRenderedViewCenter() const
 {
-	if (NodeAreaWindow != nullptr)
-	{
-		return (NodeAreaWindow->Size / 2.0f - RenderOffset) / Zoom;
-	}
-	else
-	{
-		return (GetCurrentWindowImpl()->Size / 2.0f - RenderOffset) / Zoom;
-	}
+	const ImGuiWindow* Window = NodeAreaWindow != nullptr ? NodeAreaWindow : GetCurrentWindowImpl();
+	// Without any window return size of the area.
+	const ImVec2 ViewSize = Window != nullptr ? Window->Size : Size;
+	return (ViewSize / 2.0f - RenderOffset) / Zoom;
 }
 
 bool NodeArea::CenterViewOnAllElements()
@@ -1123,9 +1119,7 @@ void NodeArea::RenderDefaultMainContextMenu()
 
 		if (ImGui::MenuItem("Break all connections to/from node"))
 		{
-			std::vector<Connection*> ImpactedConnections = GetAllConnections(TargetNode);
-			for (size_t i = 0; i < ImpactedConnections.size(); i++)
-				Delete(ImpactedConnections[i]);
+			DeleteAllConnections(TargetNode);
 		}
 
 		if (bBreakAllConnectionsDisabled)

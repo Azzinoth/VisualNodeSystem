@@ -270,6 +270,7 @@ Json::Value Node::ToJson()
 		SocketData["ID"] = ToString(Input[i]->GetID());
 		SocketData["Name"] = Input[i]->GetName();
 		SocketData["CanBeDeletedByUser"] = Input[i]->CanBeDeletedByUser();
+		SocketData["AllowedTypes"] = Json::Value(Json::arrayValue);
 		for (size_t j = 0; j < Input[i]->GetAllowedTypes().size(); j++)
 			SocketData["AllowedTypes"].append(Input[i]->GetAllowedTypes()[j]);
 	}
@@ -280,6 +281,7 @@ Json::Value Node::ToJson()
 		SocketData["ID"] = ToString(Output[i]->GetID());
 		SocketData["Name"] = Output[i]->GetName();
 		SocketData["CanBeDeletedByUser"] = Output[i]->CanBeDeletedByUser();
+		SocketData["AllowedTypes"] = Json::Value(Json::arrayValue);
 		for (size_t j = 0; j < Output[i]->GetAllowedTypes().size(); j++)
 			SocketData["AllowedTypes"].append(Output[i]->GetAllowedTypes()[j]);
 	}
@@ -299,15 +301,20 @@ void Node::SetToDefaultState()
 
 	Node* NewNode = new Node();
 	FEUUID CurrentID = ID;
+	NodeArea* CurrentParentArea = ParentArea;
 	*this = *NewNode;
 	delete NewNode;
 
-	// To preserve the ID of the node, we set it back after copying.
+	// To preserve the ID of the node and the area it is in, we set them back after copying.
 	ID = CurrentID;
+	ParentArea = CurrentParentArea;
 }
 
 bool Node::FromJson(const Json::Value& Json)
 {
+	if (ParentArea != nullptr && !ParentArea->DeleteAllConnections(this))
+		return false;
+
 	if (!Json.isObject())
 	{
 		SetToDefaultState();

@@ -153,6 +153,7 @@ namespace VisNodeSys
 	class VISUAL_NODE_SYSTEM_API NodeArea
 	{
 		friend class GroupComment;
+		friend class Node;
 		friend NodeSystem;
 	public:
 		NodeArea(const FEUUID& ID = FEUUID());
@@ -404,6 +405,7 @@ namespace VisNodeSys
 		std::vector<Connection*> GetAllConnections(const Node* Node) const;
 		Connection* GetConnection(const NodeSocket* FirstSocket, const NodeSocket* SecondSocket) const;
 		bool Delete(Connection* Connection);
+		bool DeleteAllConnections(const Node* Node);
 
 		bool IsThisAreaResponsibleFor(const Node* NodeToCheck) const;
 		bool IsThisAreaResponsibleFor(const Node* OutNode, const Node* InNode) const;

@@ -309,6 +309,22 @@ int NodeArea::GetNodeIndex(const Node* Node) const
 	return -1;
 }
 
+bool NodeArea::DeleteAllConnections(const Node* Node)
+{
+	while (true)
+	{
+		// Checked on each pass, a callback of the previous disconnection may delete the node.
+		if (GetNodeIndex(Node) == -1)
+			return false;
+
+		std::vector<Connection*> NodeConnections = GetAllConnections(Node);
+		if (NodeConnections.empty())
+			return true;
+
+		Delete(NodeConnections[0]);
+	}
+}
+
 bool NodeArea::Delete(const Node* NodeToDelete)
 {
 	if (NodeToDelete == nullptr)
@@ -332,20 +348,9 @@ bool NodeArea::Delete(const Node* NodeToDelete)
 	if (CheckNode == nullptr)
 		return false;
 
-	// Tear down the node's connections. A BEFORE/AFTER_DISCONNECTED callback may re-enter
-	// Delete and free this node, so check node by ID each pass and stop once it is gone.
-	while (true)
-	{
-		CheckNode = GetNodeByID(NodeToDeleteID);
-		if (CheckNode == nullptr)
-			return true;
-
-		std::vector<Connection*> NodeConnections = GetAllConnections(CheckNode);
-		if (NodeConnections.empty())
-			break;
-
-		Delete(NodeConnections[0]);
-	}
+	// A BEFORE/AFTER_DISCONNECTED callback may re-enter Delete and free this node.
+	if (!DeleteAllConnections(CheckNode))
+		return true;
 
 	NODE_SYSTEM.OnNodeDeletion(CheckNode);
 	Node* NodeAfterOnNodeDeletion = GetNodeByID(NodeToDeleteID);
