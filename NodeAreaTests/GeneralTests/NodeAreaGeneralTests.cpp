@@ -613,3 +613,47 @@ TEST(NodeAreaGeneralTests, SaveNodesToFile_OpenFailure_DoesNotLeakArea)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(NodeAreaGeneralTests, GetRenderedViewCenter_NeverRenderedArea_UsesAreaSize)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	ImVec2 Center = Area->GetRenderedViewCenter();
+	EXPECT_EQ(Center.x, Area->GetSize().x / 2.0f);
+	EXPECT_EQ(Center.y, Area->GetSize().y / 2.0f);
+
+	Area->SetSize(ImVec2(800.0f, 600.0f));
+	Area->SetRenderOffset(ImVec2(100.0f, 50.0f));
+	Area->SetZoomFactor(2.0f);
+
+	Center = Area->GetRenderedViewCenter();
+	EXPECT_EQ(Center.x, 150.0f);
+	EXPECT_EQ(Center.y, 125.0f);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, GetRenderedViewCenter_NeverRenderedArea_OutsideOfFrame_UsesAreaSize)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	ImGuiContext* PreviousContext = ImGui::GetCurrentContext();
+	ImGuiContext* TemporaryContext = ImGui::CreateContext();
+	ImGui::SetCurrentContext(TemporaryContext);
+
+	const ImVec2 Center = Area->GetRenderedViewCenter();
+
+	ImGui::DestroyContext(TemporaryContext);
+	ImGui::SetCurrentContext(PreviousContext);
+
+	EXPECT_EQ(Center.x, Area->GetSize().x / 2.0f);
+	EXPECT_EQ(Center.y, Area->GetSize().y / 2.0f);
+
+	NODE_SYSTEM.Clear();
+}

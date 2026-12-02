@@ -1417,3 +1417,119 @@ TEST(Basic, NodeCore_StackReserveSize_CanBeChanged)
 	NODE_CORE.SetStackReserveSize(NODE_STACK_RESERVE_SIZE);
 	EXPECT_EQ(NODE_CORE.GetStackReserveSize(), NODE_STACK_RESERVE_SIZE);
 }
+
+// FromJson replaces all sockets of a node, so connections of a node that is already in an area are removed first.
+TEST(Basic, Node_FromJson_OnConnectedNode_RemovesItsConnections)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* OutNode = new Node();
+	ASSERT_TRUE(OutNode->AddSocket(new NodeSocket(OutNode, "INT", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(Area->AddNode(OutNode));
+
+	Node* InNode = new Node();
+	ASSERT_TRUE(InNode->AddSocket(new NodeSocket(InNode, "INT", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(Area->AddNode(InNode));
+
+	ASSERT_TRUE(Area->TryToConnect(OutNode, 0, InNode, 0));
+
+	int DisconnectedEventCount = 0;
+	Area->AddNodeEventCallback([&DisconnectedEventCount](Node* EventNode, NODE_EVENT Event) {
+		if (Event == AFTER_DISCONNECTED)
+			DisconnectedEventCount++;
+	});
+
+	const Json::Value SavedNode = InNode->ToJson();
+	ASSERT_TRUE(InNode->FromJson(SavedNode));
+
+	EXPECT_EQ(InNode->GetParentArea(), Area);
+	EXPECT_EQ(Area->GetConnectionCount(), 0);
+	EXPECT_EQ(InNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Input)->GetConnectedSockets().size(), 0);
+	EXPECT_EQ(OutNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->GetConnectedSockets().size(), 0);
+	// Both nodes of the removed connection are notified.
+	EXPECT_EQ(DisconnectedEventCount, 2);
+
+	// The area stays usable.
+	EXPECT_FALSE(Area->ToJson().empty());
+	EXPECT_TRUE(Area->TryToConnect(OutNode, 0, InNode, 0));
+	EXPECT_EQ(Area->GetConnectionCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+// JSON that can not be loaded resets the node to its default state, the node stays in its area.
+TEST(Basic, Node_FromJson_InvalidJson_OnConnectedNode_RemovesItsConnectionsAndKeepsParentArea)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* OutNode = new Node();
+	ASSERT_TRUE(OutNode->AddSocket(new NodeSocket(OutNode, "INT", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(Area->AddNode(OutNode));
+
+	Node* InNode = new Node();
+	ASSERT_TRUE(InNode->AddSocket(new NodeSocket(InNode, "INT", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(Area->AddNode(InNode));
+
+	ASSERT_TRUE(Area->TryToConnect(OutNode, 0, InNode, 0));
+	const FEUUID InNodeID = InNode->GetID();
+
+	EXPECT_FALSE(InNode->FromJson(Json::Value(5)));
+
+	EXPECT_EQ(InNode->GetParentArea(), Area);
+	EXPECT_EQ(InNode->GetID(), InNodeID);
+	EXPECT_EQ(InNode->GetInputSocketCount(), 0);
+	EXPECT_EQ(Area->GetNodeCount(), 2);
+	EXPECT_EQ(Area->GetConnectionCount(), 0);
+	EXPECT_EQ(OutNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->GetConnectedSockets().size(), 0);
+
+	EXPECT_FALSE(Area->ToJson().empty());
+	EXPECT_TRUE(Area->Delete(InNode));
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(Basic, Node_FromJson_OnConnectedNode_DeletedByDisconnectionCallback_ReturnsFalse)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* OutNode = new Node();
+	ASSERT_TRUE(OutNode->AddSocket(new NodeSocket(OutNode, "INT", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(Area->AddNode(OutNode));
+
+	Node* InNode = new Node();
+	ASSERT_TRUE(InNode->AddSocket(new NodeSocket(InNode, "INT", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(Area->AddNode(InNode));
+
+	ASSERT_TRUE(Area->TryToConnect(OutNode, 0, InNode, 0));
+	const FEUUID InNodeID = InNode->GetID();
+	const Json::Value SavedNode = InNode->ToJson();
+
+	bool bDeletionRequested = false;
+	Area->AddNodeEventCallback([Area, InNodeID, &bDeletionRequested](Node* EventNode, NODE_EVENT Event) {
+		if (Event != BEFORE_DISCONNECTED || bDeletionRequested)
+			return;
+
+		bDeletionRequested = true;
+		Area->Delete(Area->GetNodeByID(InNodeID));
+	});
+
+	EXPECT_FALSE(InNode->FromJson(SavedNode));
+
+	EXPECT_TRUE(bDeletionRequested);
+	EXPECT_EQ(Area->GetNodeByID(InNodeID), nullptr);
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_EQ(Area->GetConnectionCount(), 0);
+	EXPECT_EQ(OutNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->GetConnectedSockets().size(), 0);
+
+	NODE_SYSTEM.Clear();
+}
