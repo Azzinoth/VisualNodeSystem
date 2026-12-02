@@ -1318,3 +1318,160 @@ TEST(ExecutionFlowNodesTests, SaveLoad_NaNValues_FloatAndVectorNodesAreNotDroppe
 
 	NODE_SYSTEM.Clear();
 }
+
+// Execution of every node is a nested call, so a ring that never ends would use the whole stack.
+TEST(ExecutionFlowNodesTests, ExecuteNodeNetwork_EndlessRing_IsStoppedBeforeStackOverflow)
+{
+	size_t TotalStackSize = 0;
+	size_t RemainingStackSize = 0;
+	if (!NODE_CORE.GetStackInformation(TotalStackSize, RemainingStackSize))
+		GTEST_SKIP() << "Stack size can not be measured on this platform.";
+
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+	LocalNodeArea->SetSaveExecutedNodes(true);
+
+	IntegerVariableNode* FirstNode = new IntegerVariableNode();
+	IntegerVariableNode* SecondNode = new IntegerVariableNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstNode));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondNode));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(FirstNode, 0, SecondNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(SecondNode, 0, FirstNode, 0));
+	ASSERT_TRUE(LocalNodeArea->SetExecutionEntryNode(FirstNode));
+
+	EXPECT_FALSE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	EXPECT_FALSE(LocalNodeArea->ExecuteNodeNetwork());
+	EXPECT_TRUE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	EXPECT_GT(LocalNodeArea->GetLastExecutedNodes().size(), 2);
+
+	// After the ring is opened the area executes as usual.
+	ASSERT_TRUE(LocalNodeArea->TryToDisconnect(SecondNode, 0, FirstNode, 0));
+	EXPECT_TRUE(LocalNodeArea->ExecuteNodeNetwork());
+	EXPECT_FALSE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	EXPECT_EQ(LocalNodeArea->GetLastExecutedNodes().size(), 2);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(ExecutionFlowNodesTests, ExecuteNodeNetwork_EndlessRing_SmallerStackReserve_ExecutesMoreNodes)
+{
+	size_t TotalStackSize = 0;
+	size_t RemainingStackSize = 0;
+	if (!NODE_CORE.GetStackInformation(TotalStackSize, RemainingStackSize))
+		GTEST_SKIP() << "Stack size can not be measured on this platform.";
+
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+	LocalNodeArea->SetSaveExecutedNodes(true);
+
+	IntegerVariableNode* FirstNode = new IntegerVariableNode();
+	IntegerVariableNode* SecondNode = new IntegerVariableNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstNode));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondNode));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(FirstNode, 0, SecondNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(SecondNode, 0, FirstNode, 0));
+	ASSERT_TRUE(LocalNodeArea->SetExecutionEntryNode(FirstNode));
+
+	EXPECT_FALSE(LocalNodeArea->ExecuteNodeNetwork());
+	const size_t ExecutedWithDefaultReserve = LocalNodeArea->GetLastExecutedNodes().size();
+
+	// No more than a quarter of the stack is used as a reserve, so the half is taken from what is really used.
+	const size_t DefaultReserve = NODE_CORE.GetStackReserveSize();
+	const size_t UsedReserve = DefaultReserve < TotalStackSize / 4 ? DefaultReserve : TotalStackSize / 4;
+	NODE_CORE.SetStackReserveSize(UsedReserve / 2);
+
+	EXPECT_FALSE(LocalNodeArea->ExecuteNodeNetwork());
+	const size_t ExecutedWithSmallerReserve = LocalNodeArea->GetLastExecutedNodes().size();
+
+	NODE_CORE.SetStackReserveSize(DefaultReserve);
+
+	EXPECT_GT(ExecutedWithSmallerReserve, ExecutedWithDefaultReserve);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(ExecutionFlowNodesTests, WasLastExecutionStoppedByStackLimit_IsResetByClear)
+{
+	size_t TotalStackSize = 0;
+	size_t RemainingStackSize = 0;
+	if (!NODE_CORE.GetStackInformation(TotalStackSize, RemainingStackSize))
+		GTEST_SKIP() << "Stack size can not be measured on this platform.";
+
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	IntegerVariableNode* FirstNode = new IntegerVariableNode();
+	IntegerVariableNode* SecondNode = new IntegerVariableNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstNode));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondNode));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(FirstNode, 0, SecondNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(SecondNode, 0, FirstNode, 0));
+	ASSERT_TRUE(LocalNodeArea->SetExecutionEntryNode(FirstNode));
+
+	EXPECT_FALSE(LocalNodeArea->ExecuteNodeNetwork());
+	EXPECT_TRUE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+
+	NODE_SYSTEM.Clear();
+	EXPECT_FALSE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+}
+
+// Passes EXECUTE on until it was executed LapLimit times, then it breaks the ring.
+class RingBreakingNode : public Node
+{
+public:
+	int LapLimit = 0;
+	int LapCount = 0;
+
+	RingBreakingNode() : Node()
+	{
+		Type = "RingBreakingNode";
+		AddSocket(new NodeSocket(this, "EXECUTE", "in", NodeSocket::SocketFlow::Input));
+		AddSocket(new NodeSocket(this, "EXECUTE", "out", NodeSocket::SocketFlow::Output));
+	}
+
+protected:
+	void SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType) override
+	{
+		if (EventType != EXECUTE)
+			return;
+
+		LapCount++;
+		if (LapCount >= LapLimit)
+			return;
+
+		if (!Output[0]->GetConnectedSockets().empty())
+			ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], EXECUTE);
+	}
+};
+
+TEST(ExecutionFlowNodesTests, ExecuteNodeNetwork_RingThatEndsByItself_IsExecutedToTheEnd)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+	LocalNodeArea->SetSaveExecutedNodes(true);
+
+	RingBreakingNode* BreakingNode = new RingBreakingNode();
+	BreakingNode->LapLimit = 100;
+	IntegerVariableNode* Variable = new IntegerVariableNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(BreakingNode));
+	ASSERT_TRUE(LocalNodeArea->AddNode(Variable));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(BreakingNode, 0, Variable, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(Variable, 0, BreakingNode, 0));
+	ASSERT_TRUE(LocalNodeArea->SetExecutionEntryNode(BreakingNode));
+
+	EXPECT_TRUE(LocalNodeArea->ExecuteNodeNetwork());
+	EXPECT_FALSE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	EXPECT_EQ(BreakingNode->LapCount, 100);
+	// Breaking node is executed 100 times, variable node 99 times.
+	EXPECT_EQ(LocalNodeArea->GetLastExecutedNodes().size(), 199);
+
+	NODE_SYSTEM.Clear();
+}

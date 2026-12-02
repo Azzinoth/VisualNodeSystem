@@ -1391,3 +1391,29 @@ TEST(Basic, NodeSocket_Persistence_WrongTypeForField_IsIgnored_NotCrashing)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(Basic, NodeCore_GetStackInformation_ReportsFreeStack)
+{
+	size_t TotalSize = 0;
+	size_t RemainingSize = 0;
+	if (!NODE_CORE.GetStackInformation(TotalSize, RemainingSize))
+		GTEST_SKIP() << "Stack size can not be measured on this platform.";
+
+	EXPECT_GT(TotalSize, 0);
+	EXPECT_GT(RemainingSize, 0);
+	EXPECT_LE(RemainingSize, TotalSize);
+
+	// A test body is far from the end of the stack.
+	EXPECT_FALSE(NODE_CORE.IsStackNearlyExhausted());
+}
+
+TEST(Basic, NodeCore_StackReserveSize_CanBeChanged)
+{
+	EXPECT_EQ(NODE_CORE.GetStackReserveSize(), NODE_STACK_RESERVE_SIZE);
+
+	NODE_CORE.SetStackReserveSize(64 * 1024);
+	EXPECT_EQ(NODE_CORE.GetStackReserveSize(), 64 * 1024);
+
+	NODE_CORE.SetStackReserveSize(NODE_STACK_RESERVE_SIZE);
+	EXPECT_EQ(NODE_CORE.GetStackReserveSize(), NODE_STACK_RESERVE_SIZE);
+}
