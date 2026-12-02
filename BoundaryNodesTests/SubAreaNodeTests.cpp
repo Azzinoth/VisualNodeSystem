@@ -3045,3 +3045,45 @@ TEST(SubAreaNodeTests, ConvertNodesToSubArea_NestedSubArea)
 
 	NODE_SYSTEM.Clear();
 }
+
+// Destruction of a SubAreaNode deletes its owned area, the LinkNode in that area and its partner in the parent area.
+// Here the partner is placed before the SubAreaNode in the node list of the parent area.
+TEST(SubAreaNodeTests, Delete_SubAreaNodeLinkedWithItsParentArea_KeepsOtherNodes)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* TemporaryArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(TemporaryArea, nullptr);
+	SubAreaNode* NewSubAreaNode = NODE_SYSTEM.CreateSubAreaNode(TemporaryArea->GetID());
+	ASSERT_NE(NewSubAreaNode, nullptr);
+	NodeArea* OwnedArea = NewSubAreaNode->GetOwnedArea();
+	ASSERT_NE(OwnedArea, nullptr);
+	const FEUUID SubAreaNodeID = NewSubAreaNode->GetID();
+	const FEUUID OwnedAreaID = OwnedArea->GetID();
+
+	NodeArea* ParentArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(ParentArea, nullptr);
+
+	std::pair<FEUUID, FEUUID> LinkNodeIDs;
+	ASSERT_TRUE(NODE_SYSTEM.LinkNodeAreas(ParentArea->GetID(), OwnedAreaID, &LinkNodeIDs));
+	ASSERT_NE(ParentArea->GetNodeByID(LinkNodeIDs.first), nullptr);
+	ASSERT_NE(OwnedArea->GetNodeByID(LinkNodeIDs.second), nullptr);
+
+	// Node list of the parent area becomes: LinkNode, SubAreaNode, other node.
+	ASSERT_TRUE(NODE_SYSTEM.MoveNodesTo(TemporaryArea, ParentArea));
+	ASSERT_EQ(ParentArea->GetNodeByID(SubAreaNodeID), NewSubAreaNode);
+	Node* OtherNode = new Node();
+	ASSERT_TRUE(ParentArea->AddNode(OtherNode));
+	const FEUUID OtherNodeID = OtherNode->GetID();
+	ASSERT_EQ(ParentArea->GetNodeCount(), 3);
+
+	ASSERT_TRUE(ParentArea->Delete(NewSubAreaNode));
+
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaByID(OwnedAreaID), nullptr);
+	EXPECT_EQ(ParentArea->GetNodeCount(), 1);
+	EXPECT_EQ(ParentArea->GetNodeByID(OtherNodeID), OtherNode);
+	EXPECT_EQ(ParentArea->GetNodeByID(LinkNodeIDs.first), nullptr);
+	EXPECT_EQ(ParentArea->GetNodeByID(SubAreaNodeID), nullptr);
+
+	NODE_SYSTEM.Clear();
+}
