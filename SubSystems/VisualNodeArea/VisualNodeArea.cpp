@@ -1,6 +1,28 @@
 #include "VisualNodeArea.h"
 #include "../../VisualNodeSystem.h"
+#include <algorithm>
 using namespace VisNodeSys;
+
+static bool IsNumericKey(const Json::String& Key)
+{
+	return !Key.empty() && Key.find_first_not_of("0123456789") == Json::String::npos;
+}
+
+// Json::Value returns keys in alphabetical order ("10" is before "2"), but elements have to be loaded in the order they were saved.
+static void SortKeysInSavedOrder(std::vector<Json::String>& Keys)
+{
+	std::stable_sort(Keys.begin(), Keys.end(), [](const Json::String& First, const Json::String& Second) {
+		const bool bFirstIsNumeric = IsNumericKey(First);
+		const bool bSecondIsNumeric = IsNumericKey(Second);
+		if (!bFirstIsNumeric || !bSecondIsNumeric)
+			return bFirstIsNumeric && !bSecondIsNumeric;
+
+		if (First.size() != Second.size())
+			return First.size() < Second.size();
+
+		return First < Second;
+	});
+}
 
 NodeArea::NodeArea(const FEUUID& ID)
 {
@@ -353,6 +375,7 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 
 	std::unordered_map<FEUUID, Node*> LoadedNodes;
 	std::vector<Json::String> NodesList = Root["Nodes"].getMemberNames();
+	SortKeysInSavedOrder(NodesList);
 	for (size_t i = 0; i < NodesList.size(); i++)
 	{
 		const std::string& NodeKey = NodesList[i];
@@ -412,6 +435,7 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 			return false;
 
 		std::vector<Json::String> ConnectionsList = Root["Connections"].getMemberNames();
+		SortKeysInSavedOrder(ConnectionsList);
 		std::vector<Json::String> ValidConnectionKeys;
 		for (size_t i = 0; i < ConnectionsList.size(); i++)
 		{
@@ -487,6 +511,7 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 			return false;
 
 		std::vector<Json::String> GroupCommentsList = Root["GroupComments"].getMemberNames();
+		SortKeysInSavedOrder(GroupCommentsList);
 		for (size_t i = 0; i < GroupCommentsList.size(); i++)
 		{
 			const std::string& GroupCommentKey = GroupCommentsList[i];
