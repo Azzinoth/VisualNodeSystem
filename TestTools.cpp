@@ -1604,13 +1604,17 @@ void TestTools::SimulateCopyPasteNodes(std::vector<VisNodeSys::Node*> NodesToCop
 	if (NodesToCopy.empty() || TargetArea == nullptr)
 		return;
 
-	NodeArea* TemporaryNodeArea = NODE_SYSTEM.CreateNodeArea(NodesToCopy, {});
-	std::string Json = TemporaryNodeArea->ToJson();
-	NODE_SYSTEM.DeleteNodeArea(TemporaryNodeArea);
-	
-	TemporaryNodeArea = NODE_SYSTEM.CreateNodeArea();
-	TemporaryNodeArea->LoadFromJson(Json);
-	
-	NODE_SYSTEM.CopyElementsTo(TemporaryNodeArea, TargetArea);
-	NODE_SYSTEM.DeleteNodeArea(TemporaryNodeArea);
+	NodeArea* SourceArea = NodesToCopy[0]->GetParentArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	// Same functions as Ctrl+C and Ctrl+V use, only the clipboard is left out.
+	SourceArea->UnSelectAll();
+	for (size_t i = 0; i < NodesToCopy.size(); i++)
+		EXPECT_TRUE(SourceArea->AddSelected(NodesToCopy[i]));
+
+	const std::string CopiedText = SourceArea->CopySelectedToText();
+	SourceArea->UnSelectAll();
+	ASSERT_FALSE(CopiedText.empty());
+
+	EXPECT_TRUE(TargetArea->PasteFromText(CopiedText));
 }

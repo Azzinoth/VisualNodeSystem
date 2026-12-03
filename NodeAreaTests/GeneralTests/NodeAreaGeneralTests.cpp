@@ -657,3 +657,466 @@ TEST(NodeAreaGeneralTests, GetRenderedViewCenter_NeverRenderedArea_OutsideOfFram
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(NodeAreaGeneralTests, CopySelectedToText_NothingSelected_ReturnsEmptyText)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+	ASSERT_TRUE(Area->AddNode(new Node()));
+
+	EXPECT_TRUE(Area->CopySelectedToText().empty());
+	EXPECT_TRUE(Area->CutSelectedToText().empty());
+
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	// Area that is used to make the text should not stay in the system.
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, CopySelectedToText_PasteFromText_PastesAndSelectsCopies)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* FirstNode = new Node();
+	FirstNode->SetName("First");
+	FirstNode->SetPosition(ImVec2(100.0f, 100.0f));
+	FirstNode->AddSocket(new NodeSocket(FirstNode, "TYPE_A", "Out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(Area->AddNode(FirstNode));
+
+	Node* SecondNode = new Node();
+	SecondNode->SetName("Second");
+	SecondNode->SetPosition(ImVec2(400.0f, 250.0f));
+	SecondNode->AddSocket(new NodeSocket(SecondNode, "TYPE_A", "In", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(Area->AddNode(SecondNode));
+
+	Node* NotSelectedNode = new Node();
+	NotSelectedNode->SetName("NotSelected");
+	ASSERT_TRUE(Area->AddNode(NotSelectedNode));
+
+	ASSERT_TRUE(Area->TryToConnect(FirstNode, 0, SecondNode, 0));
+	ASSERT_TRUE(Area->AddSelected(FirstNode));
+	ASSERT_TRUE(Area->AddSelected(SecondNode));
+
+	const std::string CopiedText = Area->CopySelectedToText();
+	ASSERT_FALSE(CopiedText.empty());
+
+	// Copy does not change the area or the system.
+	EXPECT_EQ(Area->GetNodeCount(), 3);
+	EXPECT_EQ(Area->GetConnectionCount(), 1);
+	EXPECT_EQ(Area->GetSelected().size(), 2);
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 1);
+
+	ASSERT_TRUE(Area->PasteFromText(CopiedText));
+	EXPECT_EQ(Area->GetNodeCount(), 5);
+	EXPECT_EQ(Area->GetConnectionCount(), 2);
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 1);
+
+	// Only pasted nodes are selected.
+	EXPECT_FALSE(Area->IsSelected(FirstNode));
+	EXPECT_FALSE(Area->IsSelected(SecondNode));
+	const std::vector<Node*> PastedNodes = Area->GetSelected();
+	ASSERT_EQ(PastedNodes.size(), 2);
+
+	Node* PastedFirstNode = PastedNodes[0]->GetName() == "First" ? PastedNodes[0] : PastedNodes[1];
+	Node* PastedSecondNode = PastedNodes[0]->GetName() == "Second" ? PastedNodes[0] : PastedNodes[1];
+	ASSERT_EQ(PastedFirstNode->GetName(), "First");
+	ASSERT_EQ(PastedSecondNode->GetName(), "Second");
+
+	EXPECT_NE(PastedFirstNode->GetID(), FirstNode->GetID());
+	EXPECT_NE(PastedSecondNode->GetID(), SecondNode->GetID());
+	EXPECT_TRUE(Area->IsConnected(PastedFirstNode, 0, PastedSecondNode, 0));
+	EXPECT_TRUE(Area->IsConnected(FirstNode, 0, SecondNode, 0));
+
+	// Pasted nodes are moved together, so they keep their layout.
+	const ImVec2 OriginalOffset = SecondNode->GetPosition() - FirstNode->GetPosition();
+	const ImVec2 PastedOffset = PastedSecondNode->GetPosition() - PastedFirstNode->GetPosition();
+	EXPECT_EQ(PastedOffset.x, OriginalOffset.x);
+	EXPECT_EQ(PastedOffset.y, OriginalOffset.y);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, PasteFromText_IntoAnotherArea_KeepsSourceArea)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+	ASSERT_NE(TargetArea, nullptr);
+
+	Node* FirstNode = new Node();
+	FirstNode->AddSocket(new NodeSocket(FirstNode, "TYPE_A", "Out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(SourceArea->AddNode(FirstNode));
+
+	Node* SecondNode = new Node();
+	SecondNode->AddSocket(new NodeSocket(SecondNode, "TYPE_A", "In", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(SourceArea->AddNode(SecondNode));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(FirstNode, 0, SecondNode, 0));
+	ASSERT_TRUE(SourceArea->AddSelected(FirstNode));
+	ASSERT_TRUE(SourceArea->AddSelected(SecondNode));
+
+	const std::string CopiedText = SourceArea->CopySelectedToText();
+	ASSERT_FALSE(CopiedText.empty());
+	ASSERT_TRUE(TargetArea->PasteFromText(CopiedText));
+
+	EXPECT_EQ(TargetArea->GetNodeCount(), 2);
+	EXPECT_EQ(TargetArea->GetConnectionCount(), 1);
+	EXPECT_EQ(TargetArea->GetSelected().size(), 2);
+
+	EXPECT_EQ(SourceArea->GetNodeCount(), 2);
+	EXPECT_EQ(SourceArea->GetConnectionCount(), 1);
+	EXPECT_EQ(SourceArea->GetSelected().size(), 2);
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 2);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, CutSelectedToText_RemovesSelectedElements_PasteFromTextRestoresThem)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* FirstNode = new Node();
+	FirstNode->SetPosition(ImVec2(100.0f, 100.0f));
+	FirstNode->AddSocket(new NodeSocket(FirstNode, "TYPE_A", "Out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(Area->AddNode(FirstNode));
+
+	Node* SecondNode = new Node();
+	SecondNode->SetPosition(ImVec2(400.0f, 100.0f));
+	SecondNode->AddSocket(new NodeSocket(SecondNode, "TYPE_A", "In", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(Area->AddNode(SecondNode));
+
+	Node* NotSelectedNode = new Node();
+	NotSelectedNode->SetPosition(ImVec2(100.0f, 400.0f));
+	ASSERT_TRUE(Area->AddNode(NotSelectedNode));
+	const FEUUID NotSelectedNodeID = NotSelectedNode->GetID();
+
+	// Comment does not hold any node.
+	GroupComment* Comment = new GroupComment();
+	Comment->SetCaption("Cut comment");
+	Comment->SetPosition(ImVec2(2000.0f, 2000.0f));
+	Comment->SetSize(ImVec2(200.0f, 200.0f));
+	ASSERT_TRUE(Area->AddGroupComment(Comment));
+
+	ASSERT_TRUE(Area->TryToConnect(FirstNode, 0, SecondNode, 0));
+	ASSERT_TRUE(Area->AddSelected(FirstNode));
+	ASSERT_TRUE(Area->AddSelected(SecondNode));
+	ASSERT_TRUE(Area->AddSelected(Comment));
+
+	const std::string CutText = Area->CutSelectedToText();
+	ASSERT_FALSE(CutText.empty());
+
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_NE(Area->GetNodeByID(NotSelectedNodeID), nullptr);
+	EXPECT_EQ(Area->GetConnectionCount(), 0);
+	EXPECT_EQ(Area->GetGroupCommentCount(), 0);
+	EXPECT_EQ(Area->GetSelected().size(), 0);
+
+	// Nothing is selected now, so there is nothing more to cut.
+	EXPECT_TRUE(Area->CutSelectedToText().empty());
+
+	ASSERT_TRUE(Area->PasteFromText(CutText));
+	EXPECT_EQ(Area->GetNodeCount(), 3);
+	EXPECT_EQ(Area->GetConnectionCount(), 1);
+	ASSERT_EQ(Area->GetGroupCommentCount(), 1);
+	EXPECT_EQ(Area->GetSelected().size(), 2);
+
+	const std::vector<GroupComment*> PastedComments = Area->GetGroupCommentsByName("Cut comment");
+	ASSERT_EQ(PastedComments.size(), 1);
+	EXPECT_TRUE(Area->IsSelected(PastedComments[0]));
+
+	NODE_SYSTEM.Clear();
+}
+
+// Could not be copied by user, but could be destroyed.
+class NotCopyableByUserNode : public Node
+{
+public:
+	NotCopyableByUserNode() : Node()
+	{
+		bCouldBeCopiedByUser = false;
+	}
+};
+
+TEST(NodeAreaGeneralTests, CopyAndCutSelectedToText_NotCopyableNodeSelected_SkipsIt)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+	ASSERT_NE(TargetArea, nullptr);
+
+	Node* NotCopyableNode = new NotCopyableByUserNode();
+	ASSERT_TRUE(Area->AddNode(NotCopyableNode));
+	const FEUUID NotCopyableNodeID = NotCopyableNode->GetID();
+
+	// Only not copyable node is selected.
+	ASSERT_TRUE(Area->AddSelected(NotCopyableNode));
+	EXPECT_TRUE(Area->CopySelectedToText().empty());
+	EXPECT_TRUE(Area->CutSelectedToText().empty());
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+
+	Node* OrdinaryNode = new Node();
+	OrdinaryNode->SetName("Ordinary");
+	ASSERT_TRUE(Area->AddNode(OrdinaryNode));
+	ASSERT_TRUE(Area->AddSelected(OrdinaryNode));
+
+	const std::string CopiedText = Area->CopySelectedToText();
+	ASSERT_FALSE(CopiedText.empty());
+	ASSERT_TRUE(TargetArea->PasteFromText(CopiedText));
+	ASSERT_EQ(TargetArea->GetNodeCount(), 1);
+	EXPECT_EQ(TargetArea->GetNodesByName("Ordinary").size(), 1);
+
+	// Cut removes only the node that is in the text.
+	const std::string CutText = Area->CutSelectedToText();
+	ASSERT_FALSE(CutText.empty());
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_NE(Area->GetNodeByID(NotCopyableNodeID), nullptr);
+
+	// Not copyable node is still selected, but there is nothing left to cut or copy.
+	EXPECT_TRUE(Area->IsSelected(Area->GetNodeByID(NotCopyableNodeID)));
+	EXPECT_TRUE(Area->CutSelectedToText().empty());
+	EXPECT_TRUE(Area->CopySelectedToText().empty());
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, PasteFromText_IncorrectText_ReturnsFalse_AndKeepsArea)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* FirstNode = new Node();
+	ASSERT_TRUE(Area->AddNode(FirstNode));
+	ASSERT_TRUE(Area->AddSelected(FirstNode));
+
+	EXPECT_FALSE(Area->PasteFromText(""));
+	EXPECT_FALSE(Area->PasteFromText("Not a JSON"));
+	EXPECT_FALSE(Area->PasteFromText("[1, 2, 3]"));
+
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_TRUE(Area->IsSelected(FirstNode));
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, PasteFromText_TextWithNothingToPaste_ReturnsFalse)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+	ASSERT_TRUE(Area->AddNode(new Node()));
+
+	EXPECT_FALSE(Area->PasteFromText("{\"Nodes\":null}"));
+	EXPECT_FALSE(Area->PasteFromText("{\"Nodes\":{}}"));
+	EXPECT_FALSE(Area->PasteFromText("{\"Nodes\":{\"0\":{\"NodeType\":\"TypeThatIsNotRegistered\"}}}"));
+
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_EQ(Area->GetGroupCommentCount(), 0);
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, CopyAndCutSelectedToText_NodeThatIsNotCopied_ReturnEmptyText)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	// Copy of DivergentCopyNode has other socket count, so it is not copied.
+	Node* NotCopiedNode = NODE_FACTORY.CreateNode("DivergentCopyNode");
+	ASSERT_NE(NotCopiedNode, nullptr);
+	ASSERT_TRUE(Area->AddNode(NotCopiedNode));
+	ASSERT_TRUE(Area->AddSelected(NotCopiedNode));
+
+	EXPECT_TRUE(Area->CopySelectedToText().empty());
+	EXPECT_TRUE(Area->CutSelectedToText().empty());
+
+	// Node that is not in the text should not be removed by cut.
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, PasteFromText_IntoEmptyArea_PlacesElementsAroundViewCenter)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+	ASSERT_NE(TargetArea, nullptr);
+
+	Node* NodeToCopy = new Node();
+	NodeToCopy->SetPosition(ImVec2(100.0f, 100.0f));
+	ASSERT_TRUE(SourceArea->AddNode(NodeToCopy));
+
+	// Comment does not hold the node.
+	GroupComment* Comment = new GroupComment();
+	Comment->SetPosition(ImVec2(2000.0f, 2000.0f));
+	Comment->SetSize(ImVec2(200.0f, 200.0f));
+	ASSERT_TRUE(SourceArea->AddGroupComment(Comment));
+
+	ASSERT_TRUE(SourceArea->AddSelected(NodeToCopy));
+	ASSERT_TRUE(SourceArea->AddSelected(Comment));
+
+	ASSERT_TRUE(TargetArea->PasteFromText(SourceArea->CopySelectedToText()));
+	ASSERT_EQ(TargetArea->GetNodeCount(), 1);
+	ASSERT_EQ(TargetArea->GetGroupCommentCount(), 1);
+
+	const ImVec2 PastedCenter = TargetArea->GetAllElementsAABBCenter() - TargetArea->GetRenderOffset();
+	const ImVec2 ViewCenter = TargetArea->GetRenderedViewCenter();
+	EXPECT_FLOAT_EQ(PastedCenter.x, ViewCenter.x);
+	EXPECT_FLOAT_EQ(PastedCenter.y, ViewCenter.y);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, PasteFromText_ConnectionWithRerouteNode_MovesAndSelectsPastedRerouteNode)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* FirstNode = new Node();
+	FirstNode->SetName("First");
+	FirstNode->SetPosition(ImVec2(100.0f, 100.0f));
+	FirstNode->AddSocket(new NodeSocket(FirstNode, "TYPE_A", "Out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(Area->AddNode(FirstNode));
+
+	Node* SecondNode = new Node();
+	SecondNode->SetName("Second");
+	SecondNode->SetPosition(ImVec2(400.0f, 250.0f));
+	SecondNode->AddSocket(new NodeSocket(SecondNode, "TYPE_A", "In", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(Area->AddNode(SecondNode));
+
+	ASSERT_TRUE(Area->TryToConnect(FirstNode, 0, SecondNode, 0));
+	RerouteNode* Reroute = Area->AddRerouteNodeToConnection(FirstNode, 0, SecondNode, 0, 0, ImVec2(300.0f, 50.0f));
+	ASSERT_NE(Reroute, nullptr);
+
+	ASSERT_TRUE(Area->AddSelected(FirstNode));
+	ASSERT_TRUE(Area->AddSelected(SecondNode));
+
+	const std::string CopiedText = Area->CopySelectedToText();
+	ASSERT_FALSE(CopiedText.empty());
+	ASSERT_TRUE(Area->PasteFromText(CopiedText));
+	ASSERT_EQ(Area->GetRerouteConnectionCount(), 2);
+
+	const std::vector<Node*> PastedNodes = Area->GetSelected();
+	ASSERT_EQ(PastedNodes.size(), 2);
+	Node* PastedFirstNode = PastedNodes[0]->GetName() == "First" ? PastedNodes[0] : PastedNodes[1];
+	Node* PastedSecondNode = PastedNodes[0]->GetName() == "Second" ? PastedNodes[0] : PastedNodes[1];
+	ASSERT_EQ(PastedFirstNode->GetName(), "First");
+	ASSERT_EQ(PastedSecondNode->GetName(), "Second");
+
+	// Reroute node is moved together with the nodes.
+	const std::vector<std::pair<ImVec2, ImVec2>> OriginalSegments = Area->GetConnectionSegments(FirstNode, 0, SecondNode, 0);
+	const std::vector<std::pair<ImVec2, ImVec2>> PastedSegments = Area->GetConnectionSegments(PastedFirstNode, 0, PastedSecondNode, 0);
+	ASSERT_EQ(OriginalSegments.size(), 2);
+	ASSERT_EQ(PastedSegments.size(), 2);
+
+	const ImVec2 NodeShift = PastedFirstNode->GetPosition() - FirstNode->GetPosition();
+	const ImVec2 RerouteShift = PastedSegments[0].second - OriginalSegments[0].second;
+	EXPECT_NE(NodeShift.x, 0.0f);
+	EXPECT_EQ(RerouteShift.x, NodeShift.x);
+	EXPECT_EQ(RerouteShift.y, NodeShift.y);
+
+	// Comment is used only to get reroute nodes of the area.
+	GroupComment* Comment = new GroupComment();
+	Comment->SetPosition(ImVec2(-10000.0f, -10000.0f));
+	Comment->SetSize(ImVec2(20000.0f, 20000.0f));
+	ASSERT_TRUE(Area->AddGroupComment(Comment));
+
+	const std::vector<RerouteNode*> AllRerouteNodes = Area->GetRerouteNodesInGroupComment(Comment);
+	ASSERT_EQ(AllRerouteNodes.size(), 2);
+	RerouteNode* PastedReroute = AllRerouteNodes[0] == Reroute ? AllRerouteNodes[1] : AllRerouteNodes[0];
+	ASSERT_NE(PastedReroute, Reroute);
+	EXPECT_TRUE(Area->IsSelected(PastedReroute));
+	EXPECT_FALSE(Area->IsSelected(Reroute));
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaGeneralTests, CopyCutPasteClipboard_ImGuiClipboard_WritesOnlyWhenSomethingIsCopied)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+	ASSERT_NE(TargetArea, nullptr);
+
+	Node* NotCopyableNode = new NotCopyableByUserNode();
+	ASSERT_TRUE(Area->AddNode(NotCopyableNode));
+
+	Node* OrdinaryNode = new Node();
+	OrdinaryNode->SetName("Ordinary");
+	ASSERT_TRUE(Area->AddNode(OrdinaryNode));
+
+	// Clipboard of the temporary context is kept in memory, the system clipboard is not used.
+	static std::string ClipboardText;
+	ImGuiContext* PreviousContext = ImGui::GetCurrentContext();
+	ImGuiContext* TemporaryContext = ImGui::CreateContext();
+	ImGui::SetCurrentContext(TemporaryContext);
+	ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext*, const char* Text) { ClipboardText = Text; };
+	ImGui::GetPlatformIO().Platform_GetClipboardTextFn = [](ImGuiContext*) { return ClipboardText.c_str(); };
+
+	ClipboardText = "Not changed";
+	EXPECT_TRUE(Area->AddSelected(NotCopyableNode));
+	EXPECT_FALSE(Area->CopySelectedToClipboard());
+	EXPECT_FALSE(Area->CutSelectedToClipboard());
+	EXPECT_EQ(ClipboardText, "Not changed");
+	EXPECT_EQ(Area->GetNodeCount(), 2);
+
+	EXPECT_TRUE(Area->AddSelected(OrdinaryNode));
+	EXPECT_TRUE(Area->CopySelectedToClipboard());
+	EXPECT_NE(ClipboardText, "Not changed");
+	EXPECT_EQ(Area->GetNodeCount(), 2);
+
+	EXPECT_TRUE(TargetArea->PasteFromClipboard());
+	EXPECT_EQ(TargetArea->GetNodeCount(), 1);
+	EXPECT_EQ(TargetArea->GetNodesByName("Ordinary").size(), 1);
+
+	// Cut removes only the node that is in the clipboard.
+	ClipboardText = "Not changed";
+	EXPECT_TRUE(Area->CutSelectedToClipboard());
+	EXPECT_NE(ClipboardText, "Not changed");
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_TRUE(Area->IsSelected(NotCopyableNode));
+
+	// Not copyable node is still selected, text of the previous cut should stay in the clipboard.
+	const std::string TextOfCut = ClipboardText;
+	EXPECT_FALSE(Area->CutSelectedToClipboard());
+	EXPECT_EQ(ClipboardText, TextOfCut);
+
+	EXPECT_TRUE(TargetArea->PasteFromClipboard());
+	EXPECT_EQ(TargetArea->GetNodeCount(), 2);
+
+	ClipboardText = "Not a JSON";
+	EXPECT_FALSE(TargetArea->PasteFromClipboard());
+	EXPECT_EQ(TargetArea->GetNodeCount(), 2);
+
+	ImGui::DestroyContext(TemporaryContext);
+	ImGui::SetCurrentContext(PreviousContext);
+
+	NODE_SYSTEM.Clear();
+}

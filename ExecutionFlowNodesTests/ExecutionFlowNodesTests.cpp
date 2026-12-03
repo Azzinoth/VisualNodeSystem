@@ -711,7 +711,7 @@ TEST(ExecutionFlowNodesTests, SavingLoading_RandomArithmetic_Calculation)
 				CurrentFirstInputNode = CurrentResultNode;
 
 				int RandomValue = TEST_TOOLS.GetRandomIntValue();
-				CurrentSecondInputNode = TEST_TOOLS.CreateIntegerLiteralNode(SecondValue);
+				CurrentSecondInputNode = TEST_TOOLS.CreateIntegerLiteralNode(RandomValue);
 				TestNodeArea->AddNode(CurrentSecondInputNode);
 			}
 
