@@ -48,16 +48,6 @@ CustomNodeStyleDemonstration::CustomNodeStyleDemonstration() : Node()
 CustomNodeStyleDemonstration::CustomNodeStyleDemonstration(const CustomNodeStyleDemonstration& Src) : Node(Src)
 {
 	SetStyle(DEFAULT);
-
-	// Also individual socket connections could have unique styles.
-	ConnectionStyle CurrentStyle;
-	GetParentArea()->GetConnectionStyle(this, true, 2, CurrentStyle);
-	CurrentStyle.bMarchingAntsEffect = true;
-	GetParentArea()->SetConnectionStyle(this, true, 2, CurrentStyle);
-
-	GetParentArea()->GetConnectionStyle(this, true, 3, CurrentStyle);
-	CurrentStyle.bPulseEffect = true;
-	GetParentArea()->SetConnectionStyle(this, true, 3, CurrentStyle);
 }
 
 void CustomNodeStyleDemonstration::SetStyle(NODE_STYLE NewValue)
