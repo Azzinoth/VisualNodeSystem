@@ -330,6 +330,92 @@ std::pair<int, int> NodeArea::FindOutOfOrderConnectionPair(Json::Value& Root, st
 	return std::make_pair(-1, -1);
 }
 
+static bool AreSavedSocketsSameAs(const Json::Value& SavedSockets, const Node* ExistingNode, NodeSocket::SocketFlow ExistingSocketsFlow)
+{
+	const bool bInputSockets = ExistingSocketsFlow == NodeSocket::SocketFlow::Input;
+	const size_t ExistingSocketCount = bInputSockets ? ExistingNode->GetInputSocketCount() : ExistingNode->GetOutputSocketCount();
+	if (!SavedSockets.isNull() && !SavedSockets.isObject())
+		return false;
+
+	if (SavedSockets.size() != ExistingSocketCount)
+		return false;
+
+	for (size_t i = 0; i < ExistingSocketCount; i++)
+	{
+		const std::string Key = std::to_string(i);
+		if (!SavedSockets.isMember(Key) || !SavedSockets[Key].isObject() || !SavedSockets[Key]["AllowedTypes"].isArray())
+			return false;
+
+		const Json::Value& SavedTypes = SavedSockets[Key]["AllowedTypes"];
+		const std::vector<std::string>& ExistingTypes = ExistingNode->GetSocketByIndex(i, ExistingSocketsFlow)->GetAllowedTypes();
+		if (SavedTypes.size() != ExistingTypes.size())
+			return false;
+
+		for (unsigned int j = 0; j < SavedTypes.size(); j++)
+		{
+			if (!SavedTypes[j].isString() || SavedTypes[j].asString() != ExistingTypes[j])
+				return false;
+		}
+	}
+
+	return true;
+}
+
+bool NodeArea::IsSavedDataMatchingMirrorPartners(const Json::Value& Root) const
+{
+	if (!Root.isObject() || !Root.isMember("Nodes") || !Root["Nodes"].isObject())
+		return true;
+
+	const SubAreaNode* OwnerSubAreaNode = NODE_SYSTEM.FindOwnerSubAreaNode(GetID());
+	const Json::Value& SavedNodes = Root["Nodes"];
+	const std::vector<Json::String> NodeKeys = SavedNodes.getMemberNames();
+	for (size_t i = 0; i < NodeKeys.size(); i++)
+	{
+		const Json::Value& SavedNode = SavedNodes[NodeKeys[i]];
+		if (!SavedNode.isObject() || !SavedNode.isMember("NodeType") || !SavedNode["NodeType"].isString())
+			continue;
+
+		const std::string NodeType = SavedNode["NodeType"].asString();
+		if (NodeType == "SubAreaInputNode" && OwnerSubAreaNode != nullptr)
+		{
+			if (!AreSavedSocketsSameAs(SavedNode["Output"], OwnerSubAreaNode, NodeSocket::SocketFlow::Input))
+				return false;
+		}
+		else if (NodeType == "SubAreaOutputNode" && OwnerSubAreaNode != nullptr)
+		{
+			if (!AreSavedSocketsSameAs(SavedNode["Input"], OwnerSubAreaNode, NodeSocket::SocketFlow::Output))
+				return false;
+		}
+		else if (NodeType == "LinkNode" && SavedNode.isMember("ID") && SavedNode["ID"].isString())
+		{
+			// Only a link node that is in this area now has a partner that stays as it is.
+			const LinkNode* ExistingLinkNode = dynamic_cast<LinkNode*>(GetNodeByID(FromStringLegacyCompatible(SavedNode["ID"].asString())));
+			const Node* PartnerNode = ExistingLinkNode != nullptr ? ExistingLinkNode->GetPartnerNode() : nullptr;
+			if (PartnerNode == nullptr)
+				continue;
+
+			if (!AreSavedSocketsSameAs(SavedNode["Input"], PartnerNode, NodeSocket::SocketFlow::Output) ||
+				!AreSavedSocketsSameAs(SavedNode["Output"], PartnerNode, NodeSocket::SocketFlow::Input))
+				return false;
+		}
+	}
+
+	return true;
+}
+
+bool NodeArea::ShouldProceedWithLoading(const Json::Value& Root) const
+{
+	if (Root.isObject() && Root.isMember("ID") && Root["ID"].isString())
+	{
+		const FEUUID LoadedID = FromStringLegacyCompatible(Root["ID"].asCString());
+		const NodeArea* AreaWithSameID = NODE_SYSTEM.GetNodeAreaByID(LoadedID);
+		if (AreaWithSameID != nullptr && AreaWithSameID != this)
+			return false;
+	}
+
+	return IsSavedDataMatchingMirrorPartners(Root);
+}
+
 bool NodeArea::LoadFromJson(const std::string& JsonText)
 {
 	Json::Value Root;
@@ -343,15 +429,20 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 		bParsed = Reader->parse(JsonText.c_str(), JsonText.c_str() + JsonText.size(), &Root, &Error);
 	}
 
-	if (bParsed && Root.isObject() && Root.isMember("ID") && Root["ID"].isString())
-	{
-		const FEUUID LoadedID = FromStringLegacyCompatible(Root["ID"].asCString());
-		const NodeArea* AreaWithSameID = NODE_SYSTEM.GetNodeAreaByID(LoadedID);
-		// Two areas must not have same ID.
-		if (AreaWithSameID != nullptr && AreaWithSameID != this)
-			return false;
-	}
+	if (bParsed && !ShouldProceedWithLoading(Root))
+		return false;
 
+	// Loading deletes link nodes of this area, their partners in linked areas are kept to be linked again after the load.
+	const FEUUID AreaIDBeforeLoad = ID;
+	const std::vector<NodeSystem::NodeAreaLinkRecord> LinkRecords = NODE_SYSTEM.ExtractLinkRecordsOfArea(AreaIDBeforeLoad);
+	const bool bResult = LoadFromJsonInternal(Root, bParsed);
+	NODE_SYSTEM.RestoreLinksOfReloadedArea(this, AreaIDBeforeLoad, LinkRecords);
+
+	return bResult;
+}
+
+bool NodeArea::LoadFromJsonInternal(Json::Value& Root, const bool bParsed)
+{
 	Clear();
 
 	if (!bParsed)
@@ -434,7 +525,7 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 		SetExecutionEntryNodeByID(FromStringLegacyCompatible(Root["Nodes"]["ExecutionEntryNodeID"].asString()));
 #endif
 
-	if (Root.isMember("Connections"))
+	if (Root.isMember("Connections") && !Root["Connections"].isNull())
 	{
 		if (!Root["Connections"].isObject())
 			return false;

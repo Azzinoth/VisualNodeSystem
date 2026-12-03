@@ -1267,6 +1267,42 @@ bool NodeSystem::DeleteLinkRecord(const FEUUID& LinkID)
 	return true;
 }
 
+std::vector<NodeSystem::NodeAreaLinkRecord> NodeSystem::ExtractLinkRecordsOfArea(const FEUUID& AreaID)
+{
+	std::vector<NodeAreaLinkRecord> Result;
+	std::vector<NodeAreaLinkRecord*> AreaRecords = GetLinkDataByAreaID(AreaID);
+	for (size_t i = 0; i < AreaRecords.size(); i++)
+		Result.push_back(*AreaRecords[i]);
+
+	for (size_t i = 0; i < Result.size(); i++)
+		DeleteLinkRecord(Result[i].ID);
+
+	return Result;
+}
+
+void NodeSystem::RestoreLinksOfReloadedArea(NodeArea* Area, const FEUUID& AreaIDBeforeLoad, const std::vector<NodeAreaLinkRecord>& LinkRecords)
+{
+	for (size_t i = 0; i < LinkRecords.size(); i++)
+	{
+		const bool bAreaWasUpstream = LinkRecords[i].InAreaID == AreaIDBeforeLoad;
+		const FEUUID OwnNodeID = bAreaWasUpstream ? LinkRecords[i].InNodeID : LinkRecords[i].OutNodeID;
+		const FEUUID PartnerNodeID = bAreaWasUpstream ? LinkRecords[i].OutNodeID : LinkRecords[i].InNodeID;
+		const FEUUID PartnerAreaID = bAreaWasUpstream ? LinkRecords[i].OutAreaID : LinkRecords[i].InAreaID;
+
+		LinkNode* OwnLinkNode = dynamic_cast<LinkNode*>(Area->GetNodeByID(OwnNodeID));
+		if (OwnLinkNode != nullptr)
+			TryToFixDanglingLinkNode(OwnLinkNode);
+
+		if (GetLinkDataByNodeID(PartnerNodeID) != nullptr)
+			continue;
+
+		NodeArea* PartnerArea = GetNodeAreaByID(PartnerAreaID);
+		Node* PartnerNode = PartnerArea != nullptr ? PartnerArea->GetNodeByID(PartnerNodeID) : nullptr;
+		if (PartnerNode != nullptr)
+			PartnerArea->Delete(PartnerNode);
+	}
+}
+
 std::vector<std::pair<std::string, ImColor>> NodeSystem::GetAssociationsOfSocketTypeToColor(std::string SocketType, ImColor Color)
 {
 	std::vector<std::pair<std::string, ImColor>> Result;

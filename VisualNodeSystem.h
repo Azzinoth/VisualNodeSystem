@@ -46,6 +46,9 @@ namespace VisNodeSys
 		void OnNodeDeletion(Node* DeletedNode);
 		bool DeleteLinkRecord(const FEUUID& LinkID);
 
+		std::vector<NodeAreaLinkRecord> ExtractLinkRecordsOfArea(const FEUUID& AreaID);
+		void RestoreLinksOfReloadedArea(NodeArea* Area, const FEUUID& AreaIDBeforeLoad, const std::vector<NodeAreaLinkRecord>& LinkRecords);
+
 #ifdef VISUAL_NODE_SYSTEM_BUILD_EXECUTION_FLOW_NODES
 		void RegisterStandardNodes();
 #endif
