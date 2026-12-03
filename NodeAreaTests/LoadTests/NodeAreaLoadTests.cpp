@@ -1924,3 +1924,19 @@ TEST(NodeAreaLoadTest, LoadFromJson_EmptyIDsOfElements_ElementsDoNotGetNullID)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(NodeAreaLoadTest, LoadFromJson_ConnectionsIsNull_LoadsAreaWithoutConnections)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	ASSERT_TRUE(LocalNodeArea->LoadFromJson(R"({"Name": "Area", "Nodes": {}, "Connections": null, "RenderOffset": {"X": 40.0, "Y": 30.0}})"));
+	EXPECT_EQ(LocalNodeArea->GetName(), "Area");
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+	EXPECT_EQ(LocalNodeArea->GetRenderOffset().x, 40.0f);
+	EXPECT_EQ(LocalNodeArea->GetRenderOffset().y, 30.0f);
+
+	NODE_SYSTEM.Clear();
+}

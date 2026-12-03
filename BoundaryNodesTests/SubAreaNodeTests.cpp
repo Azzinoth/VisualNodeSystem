@@ -3087,3 +3087,38 @@ TEST(SubAreaNodeTests, Delete_SubAreaNodeLinkedWithItsParentArea_KeepsOtherNodes
 
 	NODE_SYSTEM.Clear();
 }
+
+// Sockets of the boundary nodes mirror sockets of the SubAreaNode, a save with other sockets would break that.
+TEST(SubAreaNodeTests, ReloadOfOwnedArea_SaveWithOtherSocketsOfBoundaryNode_IsRefused)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* ParentArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(ParentArea, nullptr);
+	SubAreaNode* NewSubAreaNode = NODE_SYSTEM.CreateSubAreaNode(ParentArea->GetID());
+	ASSERT_NE(NewSubAreaNode, nullptr);
+	NodeArea* OwnedArea = NewSubAreaNode->GetOwnedArea();
+	ASSERT_NE(OwnedArea, nullptr);
+	const std::string EarlierSave = OwnedArea->ToJson();
+
+	ASSERT_TRUE(NewSubAreaNode->AddSocket({ "INT" }, "Value", NodeSocket::SocketFlow::Input));
+	const size_t SocketCount = NewSubAreaNode->GetInputSocketCount();
+	SubAreaInputNode* InputNode = NewSubAreaNode->GetSubAreaInputNode();
+	ASSERT_NE(InputNode, nullptr);
+	ASSERT_EQ(InputNode->GetOutputSocketCount(), SocketCount);
+
+	EXPECT_FALSE(OwnedArea->LoadFromJson(EarlierSave));
+
+	// Refused load leaves the area as it was.
+	EXPECT_EQ(NewSubAreaNode->GetSubAreaInputNode(), InputNode);
+	EXPECT_EQ(InputNode->GetOutputSocketCount(), SocketCount);
+	EXPECT_EQ(NewSubAreaNode->GetInputSocketCount(), SocketCount);
+
+	// A save with the same sockets is loaded as before.
+	ASSERT_TRUE(OwnedArea->LoadFromJson(OwnedArea->ToJson()));
+	ASSERT_NE(NewSubAreaNode->GetSubAreaInputNode(), nullptr);
+	EXPECT_EQ(NewSubAreaNode->GetSubAreaInputNode()->GetOutputSocketCount(), SocketCount);
+	EXPECT_FALSE(NewSubAreaNode->IsDangling());
+
+	NODE_SYSTEM.Clear();
+}

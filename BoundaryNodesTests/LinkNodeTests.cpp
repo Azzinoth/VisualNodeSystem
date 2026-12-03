@@ -1924,3 +1924,64 @@ TEST(LinkNodeTests, DeleteSocket_PartnerRefusal_KeepsPairInSync)
 
 	NODE_SYSTEM.Clear();
 }
+
+// Loading clears the area first, deletion of its link node must not delete the partner in the linked area.
+TEST(LinkNodeTests, ReloadOfLinkedArea_FromOwnSave_KeepsPartnerLinkNodeAndItsConnections)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* UpstreamArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* DownstreamArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(UpstreamArea, nullptr);
+	ASSERT_NE(DownstreamArea, nullptr);
+
+	std::pair<FEUUID, FEUUID> LinkNodeIDs;
+	ASSERT_TRUE(NODE_SYSTEM.LinkNodeAreas(UpstreamArea->GetID(), DownstreamArea->GetID(), &LinkNodeIDs));
+
+	IntegerVariableNode* VariableNode = TEST_TOOLS.CreateIntegerVariableNode(0);
+	ASSERT_TRUE(DownstreamArea->AddNode(VariableNode));
+	ASSERT_TRUE(DownstreamArea->TryToConnect(DownstreamArea->GetNodeByID(LinkNodeIDs.second), 0, VariableNode, 0));
+
+	ASSERT_TRUE(UpstreamArea->LoadFromJson(UpstreamArea->ToJson()));
+
+	EXPECT_NE(UpstreamArea->GetNodeByID(LinkNodeIDs.first), nullptr);
+	EXPECT_NE(DownstreamArea->GetNodeByID(LinkNodeIDs.second), nullptr);
+	EXPECT_EQ(DownstreamArea->GetNodeCount(), 2);
+	EXPECT_EQ(DownstreamArea->GetConnectionCount(), 1);
+	EXPECT_TRUE(NODE_SYSTEM.IsLinked(UpstreamArea->GetID(), DownstreamArea->GetID()));
+	EXPECT_EQ(NODE_SYSTEM.GetDanglingLinkNodes().size(), 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+// Sockets of a link node mirror sockets of its partner, a save with other sockets would break that.
+TEST(LinkNodeTests, ReloadOfLinkedArea_SaveWithOtherSocketsOfLinkNode_IsRefused)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* UpstreamArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* DownstreamArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(UpstreamArea, nullptr);
+	ASSERT_NE(DownstreamArea, nullptr);
+
+	std::pair<FEUUID, FEUUID> LinkNodeIDs;
+	ASSERT_TRUE(NODE_SYSTEM.LinkNodeAreas(UpstreamArea->GetID(), DownstreamArea->GetID(), &LinkNodeIDs));
+	const std::string EarlierSave = UpstreamArea->ToJson();
+
+	LinkNode* UpstreamLinkNode = static_cast<LinkNode*>(UpstreamArea->GetNodeByID(LinkNodeIDs.first));
+	LinkNode* DownstreamLinkNode = static_cast<LinkNode*>(DownstreamArea->GetNodeByID(LinkNodeIDs.second));
+	ASSERT_TRUE(UpstreamLinkNode->AddSocket({ "INT" }));
+	const size_t SocketCount = UpstreamLinkNode->GetInputSocketCount();
+	ASSERT_EQ(DownstreamLinkNode->GetOutputSocketCount(), SocketCount);
+
+	EXPECT_FALSE(UpstreamArea->LoadFromJson(EarlierSave));
+
+	// Refused load leaves both areas and the link as they were.
+	EXPECT_EQ(UpstreamArea->GetNodeByID(LinkNodeIDs.first), UpstreamLinkNode);
+	EXPECT_EQ(DownstreamArea->GetNodeByID(LinkNodeIDs.second), DownstreamLinkNode);
+	EXPECT_EQ(DownstreamArea->GetNodeCount(), 1);
+	EXPECT_TRUE(NODE_SYSTEM.IsLinked(UpstreamArea->GetID(), DownstreamArea->GetID()));
+	EXPECT_EQ(NODE_SYSTEM.GetDanglingLinkNodes().size(), 0);
+
+	NODE_SYSTEM.Clear();
+}
