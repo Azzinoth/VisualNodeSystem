@@ -1827,3 +1827,100 @@ TEST(NodeAreaLoadTest, LoadFromJson_NodesIsNull_LoadsAreaWithoutNodes)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(NodeAreaLoadTest, LoadFromJson_EmptyOrNullID_AreaKeepsItsID)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+	const FEUUID AreaID = LocalNodeArea->GetID();
+	ASSERT_FALSE(IsNull(AreaID));
+
+	ASSERT_TRUE(LocalNodeArea->LoadFromJson(R"({"ID": "", "Name": "Empty ID", "Nodes": {}})"));
+	EXPECT_EQ(LocalNodeArea->GetName(), "Empty ID");
+	EXPECT_EQ(LocalNodeArea->GetID(), AreaID);
+
+	ASSERT_TRUE(LocalNodeArea->LoadFromJson(R"({"ID": "00000000-0000-0000-0000-000000000000", "Name": "Null ID", "Nodes": {}})"));
+	EXPECT_EQ(LocalNodeArea->GetName(), "Null ID");
+	EXPECT_EQ(LocalNodeArea->GetID(), AreaID);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaLoadTest, LoadFromJson_EmptyIDsOfElements_ElementsDoNotGetNullID)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	Node* OutNode = new Node();
+	ASSERT_TRUE(OutNode->AddSocket(new NodeSocket(OutNode, "INT", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(SourceArea->AddNode(OutNode));
+
+	Node* InNode = new Node();
+	ASSERT_TRUE(InNode->AddSocket(new NodeSocket(InNode, "INT", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(SourceArea->AddNode(InNode));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(OutNode, 0, InNode, 0));
+	ASSERT_NE(SourceArea->AddRerouteNodeToConnection(OutNode, 0, InNode, 0, 0, ImVec2(100.0f, 100.0f)), nullptr);
+
+	Node* SeparateNode = new Node();
+	SeparateNode->SetName("Separate");
+	ASSERT_TRUE(SeparateNode->AddSocket(new NodeSocket(SeparateNode, "INT", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(SeparateNode->AddSocket(new NodeSocket(SeparateNode, "INT", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(SourceArea->AddNode(SeparateNode));
+
+	GroupComment* NewGroupComment = new GroupComment();
+	NewGroupComment->SetCaption("Comment");
+	ASSERT_TRUE(SourceArea->AddGroupComment(NewGroupComment));
+
+	const std::string OriginalJson = SourceArea->ToJson();
+	Json::Value Root;
+	JSONCPP_STRING Error;
+	Json::CharReaderBuilder Builder;
+	const std::unique_ptr<Json::CharReader> Reader(Builder.newCharReader());
+	ASSERT_EQ(Reader->parse(OriginalJson.c_str(), OriginalJson.c_str() + OriginalJson.size(), &Root, &Error), true);
+
+	// Connected nodes keep their IDs, otherwise the connection with the reroute node could not be loaded.
+	ASSERT_EQ(Root["Nodes"]["2"]["Name"].asString(), "Separate");
+	Root["Nodes"]["2"]["ID"] = "";
+	Root["Nodes"]["2"]["Input"]["0"]["ID"] = "";
+	Root["Nodes"]["2"]["Output"]["0"]["ID"] = "";
+	ASSERT_TRUE(Root["GroupComments"]["0"].isMember("ID"));
+	Root["GroupComments"]["0"]["ID"] = "";
+	ASSERT_TRUE(Root["Connections"]["0"]["RerouteConnections"]["0"].isMember("RerouteID"));
+	Root["Connections"]["0"]["RerouteConnections"]["0"]["RerouteID"] = "";
+
+	Json::StreamWriterBuilder WriterBuilder;
+	const std::string EditedJson = Json::writeString(WriterBuilder, Root);
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(EditedJson));
+	ASSERT_EQ(LoadedArea->GetNodeCount(), 3);
+	ASSERT_EQ(LoadedArea->GetConnectionCount(), 1);
+	ASSERT_EQ(LoadedArea->GetRerouteConnectionCount(), 1);
+
+	std::vector<Node*> LoadedSeparateNodes = LoadedArea->GetNodesByName("Separate");
+	ASSERT_EQ(LoadedSeparateNodes.size(), 1);
+	EXPECT_FALSE(IsNull(LoadedSeparateNodes[0]->GetID()));
+	EXPECT_FALSE(IsNull(LoadedSeparateNodes[0]->GetSocketIDByIndex(0, NodeSocket::SocketFlow::Input)));
+	EXPECT_FALSE(IsNull(LoadedSeparateNodes[0]->GetSocketIDByIndex(0, NodeSocket::SocketFlow::Output)));
+	EXPECT_EQ(LoadedArea->GetNodeByID(FEUUID()), nullptr);
+
+	std::vector<GroupComment*> LoadedGroupComments = LoadedArea->GetGroupCommentsByName("Comment");
+	ASSERT_EQ(LoadedGroupComments.size(), 1);
+	EXPECT_FALSE(IsNull(LoadedGroupComments[0]->GetID()));
+
+	// ID of a reroute node is visible only in the saved data.
+	const std::string SavedAgainJson = LoadedArea->ToJson();
+	Json::Value SavedAgainRoot;
+	ASSERT_EQ(Reader->parse(SavedAgainJson.c_str(), SavedAgainJson.c_str() + SavedAgainJson.size(), &SavedAgainRoot, &Error), true);
+	const std::string SavedRerouteID = SavedAgainRoot["Connections"]["0"]["RerouteConnections"]["0"]["RerouteID"].asString();
+	EXPECT_FALSE(IsNull(FromStringLegacyCompatible(SavedRerouteID)));
+
+	NODE_SYSTEM.Clear();
+}

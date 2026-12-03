@@ -1322,6 +1322,7 @@ TEST(Basic, NodeSocket_Persistence_RoundTripPreservesCanBeDeletedByUserFlag)
 	ASSERT_TRUE(Area->AddNode(Source));
 
 	Json::Value Json = Source->ToJson();
+	ASSERT_TRUE(Area->Delete(Source));
 
 	Node* Loaded = new Node();
 	ASSERT_TRUE(Area->AddNode(Loaded));
@@ -1353,6 +1354,7 @@ TEST(Basic, NodeSocket_Persistence_OldSaveWithoutField_KeepsDefaultTrue)
 	Json::Value Json = Source->ToJson();
 	ASSERT_TRUE(Json["Output"]["0"].isMember("CanBeDeletedByUser"));
 	Json["Output"]["0"].removeMember("CanBeDeletedByUser");
+	ASSERT_TRUE(Area->Delete(Source));
 
 	Node* Loaded = new Node();
 	ASSERT_TRUE(Area->AddNode(Loaded));
@@ -1379,6 +1381,7 @@ TEST(Basic, NodeSocket_Persistence_WrongTypeForField_IsIgnored_NotCrashing)
 	// Garbage value where a bool was expected, common JSON tampering shape.
 	Json::Value Json = Source->ToJson();
 	Json["Output"]["0"]["CanBeDeletedByUser"] = "not_a_bool";
+	ASSERT_TRUE(Area->Delete(Source));
 
 	Node* Loaded = new Node();
 	ASSERT_TRUE(Area->AddNode(Loaded));
@@ -1530,6 +1533,78 @@ TEST(Basic, Node_FromJson_OnConnectedNode_DeletedByDisconnectionCallback_Returns
 	EXPECT_EQ(Area->GetNodeCount(), 1);
 	EXPECT_EQ(Area->GetConnectionCount(), 0);
 	EXPECT_EQ(OutNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->GetConnectedSockets().size(), 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(Basic, Node_FromJson_IDOfAnotherNodeOfSameArea_IsRefused)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* FirstNode = new Node();
+	FirstNode->SetName("First");
+	ASSERT_TRUE(FirstNode->AddSocket(new NodeSocket(FirstNode, "INT", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(Area->AddNode(FirstNode));
+
+	Node* SecondNode = new Node();
+	SecondNode->SetName("Second");
+	ASSERT_TRUE(SecondNode->AddSocket(new NodeSocket(SecondNode, "INT", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(Area->AddNode(SecondNode));
+
+	ASSERT_TRUE(Area->TryToConnect(FirstNode, 0, SecondNode, 0));
+
+	const FEUUID FirstNodeID = FirstNode->GetID();
+	const FEUUID SecondNodeID = SecondNode->GetID();
+
+	EXPECT_FALSE(SecondNode->FromJson(FirstNode->ToJson()));
+
+	// Refused load leaves the node as it was.
+	EXPECT_EQ(SecondNode->GetID(), SecondNodeID);
+	EXPECT_EQ(SecondNode->GetName(), "Second");
+	EXPECT_EQ(SecondNode->GetInputSocketCount(), 1);
+	EXPECT_EQ(SecondNode->GetOutputSocketCount(), 0);
+	EXPECT_EQ(Area->GetConnectionCount(), 1);
+
+	EXPECT_TRUE(Area->Delete(SecondNode));
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_EQ(Area->GetNodeByID(FirstNodeID), FirstNode);
+	EXPECT_EQ(Area->GetNodeByID(SecondNodeID), nullptr);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(Basic, Node_FromJson_IDOfNodeOfAnotherArea_IsRefused)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* FirstArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* SecondArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(FirstArea, nullptr);
+	ASSERT_NE(SecondArea, nullptr);
+
+	Node* FirstNode = new Node();
+	FirstNode->SetName("First");
+	ASSERT_TRUE(FirstArea->AddNode(FirstNode));
+
+	Node* SecondNode = new Node();
+	SecondNode->SetName("Second");
+	ASSERT_TRUE(SecondArea->AddNode(SecondNode));
+
+	const FEUUID SecondNodeID = SecondNode->GetID();
+	const Json::Value SavedFirstNode = FirstNode->ToJson();
+
+	EXPECT_FALSE(SecondNode->FromJson(SavedFirstNode));
+	EXPECT_EQ(SecondNode->GetID(), SecondNodeID);
+	EXPECT_EQ(SecondNode->GetName(), "Second");
+
+	// Once the ID is free, the same data is accepted.
+	ASSERT_TRUE(FirstArea->Delete(FirstNode));
+	EXPECT_TRUE(SecondNode->FromJson(SavedFirstNode));
+	EXPECT_EQ(SecondNode->GetName(), "First");
+	EXPECT_EQ(SecondArea->GetNodeCount(), 1);
 
 	NODE_SYSTEM.Clear();
 }
