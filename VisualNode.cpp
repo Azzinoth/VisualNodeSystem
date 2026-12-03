@@ -312,6 +312,13 @@ void Node::SetToDefaultState()
 
 bool Node::FromJson(const Json::Value& Json)
 {
+	if (ParentArea != nullptr && Json.isObject() && Json.isMember("ID") && Json["ID"].isString())
+	{
+		const FEUUID LoadedID = FromStringLegacyCompatible(Json["ID"].asCString());
+		if (LoadedID != ID && NODE_SYSTEM.GetNodeByID(LoadedID) != nullptr)
+			return false;
+	}
+
 	if (ParentArea != nullptr && !ParentArea->DeleteAllConnections(this))
 		return false;
 
@@ -336,7 +343,10 @@ bool Node::FromJson(const Json::Value& Json)
 		return false;
 	}
 
-	ID = FromStringLegacyCompatible(Json["ID"].asCString());
+	const FEUUID SavedID = FromStringLegacyCompatible(Json["ID"].asCString());
+	if (!IsNull(SavedID))
+		ID = SavedID;
+
 	Type = Json["NodeType"].asCString();
 	if (Json.isMember("NodeStyle") && Json["NodeStyle"].isNumeric())
 		Style = NODE_STYLE(Json["NodeStyle"].asInt());
@@ -413,7 +423,8 @@ bool Node::FromJson(const Json::Value& Json)
 		}
 
 		Input[i] = new NodeSocket(this, AllowedTypes, Name, NodeSocket::SocketFlow::Input);
-		Input[i]->ID = ID;
+		if (!IsNull(ID))
+			Input[i]->ID = ID;
 
 		if (Json["Input"][Key].isMember("CanBeDeletedByUser") && Json["Input"][Key]["CanBeDeletedByUser"].isBool())
 			Input[i]->SetCanBeDeletedByUser(Json["Input"][Key]["CanBeDeletedByUser"].asBool());
@@ -466,7 +477,8 @@ bool Node::FromJson(const Json::Value& Json)
 		}
 
 		Output[i] = new NodeSocket(this, AllowedTypes, Name, NodeSocket::SocketFlow::Output);
-		Output[i]->ID = ID;
+		if (!IsNull(ID))
+			Output[i]->ID = ID;
 
 		if (Json["Output"][Key].isMember("CanBeDeletedByUser") && Json["Output"][Key]["CanBeDeletedByUser"].isBool())
 			Output[i]->SetCanBeDeletedByUser(Json["Output"][Key]["CanBeDeletedByUser"].asBool());

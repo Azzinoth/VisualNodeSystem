@@ -368,7 +368,11 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 		return false;
 
 	if (Root.isMember("ID") && Root["ID"].isString())
-		ID = FromStringLegacyCompatible(Root["ID"].asCString());
+	{
+		const FEUUID SavedID = FromStringLegacyCompatible(Root["ID"].asCString());
+		if (!IsNull(SavedID))
+			ID = SavedID;
+	}
 
 	// Compatibility check, older versions did not have Name field.
 	if (Root.isMember("Name") && Root["Name"].isString())
@@ -582,6 +586,9 @@ bool NodeArea::WorkOnLoadedConnection(Json::Value& Root, const Json::Value& Conn
 
 		RerouteNode* NewReroute = new RerouteNode();
 		NewReroute->ID = FromStringLegacyCompatible(CurrentReroute["RerouteID"].asCString());
+		if (IsNull(NewReroute->ID))
+			NewReroute->ID = GenerateID();
+
 		NewReroute->Parent = NewConnection;
 
 		NewReroute->Position.x = CurrentReroute["PositionX"].asFloat();

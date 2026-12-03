@@ -109,7 +109,10 @@ bool GroupComment::FromJson(const Json::Value& Json)
 		!Json["BackgroundColor"].isMember("W") || !Json["BackgroundColor"]["W"].isNumeric())
 		return false;
 
-	ID = FromStringLegacyCompatible(Json["ID"].asCString());
+	const FEUUID SavedID = FromStringLegacyCompatible(Json["ID"].asCString());
+	if (!IsNull(SavedID))
+		ID = SavedID;
+
 	Position.x = Json["Position"]["X"].asFloat();
 	Position.y = Json["Position"]["Y"].asFloat();
 	Size.x = Json["Size"]["X"].asFloat();
