@@ -211,6 +211,13 @@ namespace VisNodeSys
 		bool UnSelect(GroupComment* GroupComment);
 		void UnSelectAllGroupComments();
 
+		std::string CopySelectedToText();
+		std::string CutSelectedToText();
+		bool PasteFromText(const std::string& Text);
+		bool CopySelectedToClipboard();
+		bool CutSelectedToClipboard();
+		bool PasteFromClipboard();
+
 		bool IsMouseHovered() const;
 		bool IsFillingWindow();
 		void SetIsFillingWindow(bool NewValue);
@@ -446,6 +453,8 @@ namespace VisNodeSys
 		void LeftMouseReleasedGroupCommentUpdate();
 
 		void KeyboardInputUpdate();
+		std::vector<Node*> GetSelectedNodesThatCouldBeCopied() const;
+		void DeleteSelectedThatCouldBeCopied();
 		void InputUpdateNode(Node* Node);
 		void InputUpdateSocket(NodeSocket* Socket);
 		void MouseInputUpdateConnections();

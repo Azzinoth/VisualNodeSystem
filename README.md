@@ -48,7 +48,7 @@ The library draws everything through Dear ImGui and does not depend on a specifi
 
 - **JSON Serialization**: The library provides functionalities to serialize/deserialize the node data to/from JSON format.
 
-- **Integrated Copy/Paste**: With the help of JSON serialization/deserialization, elements can be copied from one node area to the same or another node area.
+- **Integrated Copy/Paste**: With the help of JSON serialization/deserialization, elements can be copied from one node area to the same or another node area. Besides the Ctrl+C, Ctrl+X and Ctrl+V shortcuts, a node area has `CopySelectedToClipboard`, `CutSelectedToClipboard` and `PasteFromClipboard` functions, and `CopySelectedToText`, `CutSelectedToText` and `PasteFromText` that work with the text directly and do not use the clipboard.
 <div align="center">
     <img src="https://github.com/Azzinoth/VisualNodeSystem/blob/media/Copy and Paste.gif" width="60%">
 </div>

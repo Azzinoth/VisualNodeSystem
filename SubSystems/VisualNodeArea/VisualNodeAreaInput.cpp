@@ -849,125 +849,161 @@ void NodeArea::KeyboardInputUpdate()
 		}
 	}
 
-	static bool bWasCopiedToClipboard = false;
+	static bool bWasPastedOnThisKeyPress = false;
 	if ((ImGui::IsKeyDown(ImGuiKey_LeftCtrl) || ImGui::IsKeyDown(ImGuiKey_RightCtrl)) && !ImGui::GetIO().WantTextInput)
 	{
 		if (ImGui::IsKeyDown(ImGuiKey_C))
 		{
-			if (!SelectedNodes.empty() || !SelectedGroupComments.empty())
-			{
-				std::vector<Node*> NodesToCopy = SelectedNodes;
-				// Check selected nodes for nodes that should not be copyable.
-				for (size_t i = 0; i < NodesToCopy.size(); i++)
-				{
-					if (!NodesToCopy[i]->bCouldBeCopiedByUser)
-					{
-						NodesToCopy.erase(NodesToCopy.begin() + i);
-						i--;
-					}
-				}
-
-				const NodeArea* NewNodeArea = NODE_SYSTEM.CreateNodeArea(NodesToCopy, SelectedGroupComments);
-				NODE_CORE.SetClipboardText(NewNodeArea->ToJson());
-				NODE_SYSTEM.DeleteNodeArea(NewNodeArea);
-			}
+			CopySelectedToClipboard();
 		}
 		else if (ImGui::IsKeyDown(ImGuiKey_X))
 		{
-			if (!SelectedNodes.empty() || !SelectedGroupComments.empty())
-			{
-				std::vector<Node*> NodesToCut = SelectedNodes;
-				// Only nodes that may be copied may also be cut, otherwise the clipboard would not contain what we just removed.
-				for (size_t i = 0; i < NodesToCut.size(); i++)
-				{
-					if (!NodesToCut[i]->bCouldBeCopiedByUser)
-					{
-						NodesToCut.erase(NodesToCut.begin() + i);
-						i--;
-					}
-				}
-
-				const NodeArea* NewNodeArea = NODE_SYSTEM.CreateNodeArea(NodesToCut, SelectedGroupComments);
-				NODE_CORE.SetClipboardText(NewNodeArea->ToJson());
-				NODE_SYSTEM.DeleteNodeArea(NewNodeArea);
-
-				for (size_t i = 0; i < NodesToCut.size(); i++)
-					Delete(NodesToCut[i]);
-
-				for (size_t i = 0; i < SelectedGroupComments.size(); i++)
-				{
-					if (Delete(SelectedGroupComments[i]))
-						i--;
-				}
-			}
+			CutSelectedToClipboard();
 		}
 		else if (ImGui::IsKeyDown(ImGuiKey_V))
 		{
-			if (!bWasCopiedToClipboard)
+			if (!bWasPastedOnThisKeyPress)
 			{
-				bWasCopiedToClipboard = true;
-
-				const std::string NodesToImport = NODE_CORE.GetClipboardText();
-				NodeArea* NewNodeArea = new NodeArea();
-				if (!NewNodeArea->LoadFromJson(NodesToImport))
-				{
-					delete NewNodeArea;
-					return;
-				}
-
-				// ***************** Place new nodes in center of a view space *****************
-				const ImVec2 ViewCenter = GetRenderedViewCenter();
-				ImVec2 NodesAABBCenter = NewNodeArea->GetAllElementsAABBCenter();
-				NodesAABBCenter -= NewNodeArea->GetRenderOffset();
-
-				const ImVec2 Shift = ViewCenter - NodesAABBCenter;
-
-				NewNodeArea->RunOnEachNode([Shift](Node* Node) {
-					Node->SetPosition(Node->GetPosition() + Shift);
-				});
-
-				for (size_t i = 0; i < NewNodeArea->Connections.size(); i++)
-				{
-					for (size_t j = 0; j < NewNodeArea->Connections[i]->RerouteNodes.size(); j++)
-						NewNodeArea->Connections[i]->RerouteNodes[j]->Position += Shift;
-				}
-
-				for (size_t i = 0; i < NewNodeArea->GroupComments.size(); i++)
-					NewNodeArea->GroupComments[i]->SetPosition(NewNodeArea->GroupComments[i]->GetPosition() + Shift);
-				// ***************** Place new nodes in center of a view space END *****************
-
-				// Snapshot target sizes before the copy. If not we can get size_t(-1).
-				const size_t NodeCountBefore = Nodes.size();
-				const size_t ConnectionCountBefore = Connections.size();
-				const size_t GroupCommentCountBefore = GroupComments.size();
-
-				NODE_SYSTEM.CopyElementsTo(NewNodeArea, this);
-
-				// Unselect all elements.
-				UnSelectAll();
-
-				// Select all pasted nodes.
-				for (size_t i = NodeCountBefore; i < Nodes.size(); i++)
-					AddSelected(Nodes[i]);
-
-				// Select all pasted reroute nodes.
-				for (size_t i = ConnectionCountBefore; i < Connections.size(); i++)
-				{
-					for (size_t j = 0; j < Connections[i]->RerouteNodes.size(); j++)
-						AddSelected(Connections[i]->RerouteNodes[j]);
-				}
-
-				// Select all pasted group comments.
-				for (size_t i = GroupCommentCountBefore; i < GroupComments.size(); i++)
-					AddSelected(GroupComments[i]);
-
-				delete NewNodeArea;
+				bWasPastedOnThisKeyPress = true;
+				PasteFromClipboard();
 			}
 		}
 	}
 
 	if (!ImGui::IsKeyDown(ImGuiKey_V))
-		bWasCopiedToClipboard = false;
+		bWasPastedOnThisKeyPress = false;
+}
+
+std::vector<Node*> NodeArea::GetSelectedNodesThatCouldBeCopied() const
+{
+	std::vector<Node*> Result;
+	for (size_t i = 0; i < SelectedNodes.size(); i++)
+	{
+		if (SelectedNodes[i]->bCouldBeCopiedByUser)
+			Result.push_back(SelectedNodes[i]);
+	}
+
+	return Result;
+}
+
+std::string NodeArea::CopySelectedToText()
+{
+	const std::vector<Node*> NodesToCopy = GetSelectedNodesThatCouldBeCopied();
+	if (NodesToCopy.empty() && SelectedGroupComments.empty())
+		return "";
+
+	const NodeArea* NewNodeArea = NODE_SYSTEM.CreateNodeArea(NodesToCopy, SelectedGroupComments);
+	std::string Result;
+	if (NewNodeArea->GetNodeCount() > 0 || NewNodeArea->GetGroupCommentCount() > 0)
+		Result = NewNodeArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(NewNodeArea);
+
+	return Result;
+}
+
+void NodeArea::DeleteSelectedThatCouldBeCopied()
+{
+	// Only nodes that may be copied may also be cut, otherwise the text would not contain what we just removed.
+	const std::vector<Node*> NodesToCut = GetSelectedNodesThatCouldBeCopied();
+	for (size_t i = 0; i < NodesToCut.size(); i++)
+		Delete(NodesToCut[i]);
+
+	for (size_t i = 0; i < SelectedGroupComments.size(); i++)
+	{
+		if (Delete(SelectedGroupComments[i]))
+			i--;
+	}
+}
+
+std::string NodeArea::CutSelectedToText()
+{
+	std::string Result = CopySelectedToText();
+	if (!Result.empty())
+		DeleteSelectedThatCouldBeCopied();
+
+	return Result;
+}
+
+bool NodeArea::PasteFromText(const std::string& Text)
+{
+	NodeArea* NewNodeArea = new NodeArea();
+	if (!NewNodeArea->LoadFromJson(Text))
+	{
+		delete NewNodeArea;
+		return false;
+	}
+
+	// ***************** Place new nodes in center of a view space *****************
+	const ImVec2 ViewCenter = GetRenderedViewCenter();
+	ImVec2 NodesAABBCenter = NewNodeArea->GetAllElementsAABBCenter();
+	NodesAABBCenter -= NewNodeArea->GetRenderOffset();
+
+	const ImVec2 Shift = ViewCenter - NodesAABBCenter;
+
+	NewNodeArea->RunOnEachNode([Shift](Node* Node) {
+		Node->SetPosition(Node->GetPosition() + Shift);
+	});
+
+	for (size_t i = 0; i < NewNodeArea->Connections.size(); i++)
+	{
+		for (size_t j = 0; j < NewNodeArea->Connections[i]->RerouteNodes.size(); j++)
+			NewNodeArea->Connections[i]->RerouteNodes[j]->Position += Shift;
+	}
+
+	for (size_t i = 0; i < NewNodeArea->GroupComments.size(); i++)
+		NewNodeArea->GroupComments[i]->SetPosition(NewNodeArea->GroupComments[i]->GetPosition() + Shift);
+	// ***************** Place new nodes in center of a view space END *****************
+
+	// Snapshot target sizes before the copy. If not we can get size_t(-1).
+	const size_t NodeCountBefore = Nodes.size();
+	const size_t ConnectionCountBefore = Connections.size();
+	const size_t GroupCommentCountBefore = GroupComments.size();
+
+	NODE_SYSTEM.CopyElementsTo(NewNodeArea, this);
+
+	// Unselect all elements.
+	UnSelectAll();
+
+	// Select all pasted nodes.
+	for (size_t i = NodeCountBefore; i < Nodes.size(); i++)
+		AddSelected(Nodes[i]);
+
+	// Select all pasted reroute nodes.
+	for (size_t i = ConnectionCountBefore; i < Connections.size(); i++)
+	{
+		for (size_t j = 0; j < Connections[i]->RerouteNodes.size(); j++)
+			AddSelected(Connections[i]->RerouteNodes[j]);
+	}
+
+	// Select all pasted group comments.
+	for (size_t i = GroupCommentCountBefore; i < GroupComments.size(); i++)
+		AddSelected(GroupComments[i]);
+
+	delete NewNodeArea;
+	return Nodes.size() > NodeCountBefore || GroupComments.size() > GroupCommentCountBefore;
+}
+
+bool NodeArea::CopySelectedToClipboard()
+{
+	const std::string Text = CopySelectedToText();
+	if (Text.empty())
+		return false;
+
+	return NODE_CORE.SetClipboardText(Text);
+}
+
+bool NodeArea::CutSelectedToClipboard()
+{
+	if (!CopySelectedToClipboard())
+		return false;
+
+	DeleteSelectedThatCouldBeCopied();
+	return true;
+}
+
+bool NodeArea::PasteFromClipboard()
+{
+	return PasteFromText(NODE_CORE.GetClipboardText());
 }
 
 Node* NodeArea::GetHovered() const
