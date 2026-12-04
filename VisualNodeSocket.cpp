@@ -124,7 +124,7 @@ bool NodeSocket::SetAllowedTypes(std::vector<std::string> NewTypes)
 	SocketMirrorNode* MirrorParent = dynamic_cast<SocketMirrorNode*>(GetParent());
 	if (MirrorParent != nullptr)
 	{
-		if (!AllowedTypes.empty() && AllowedTypes[0] == "EXECUTE" && GetParent() != nullptr && GetParent()->GetSocketIndexByID(GetID()) == 0)
+		if (MirrorParent->IsExecuteSocket(this))
 			return false; // We should never change execution socket types.
 
 		AllowedTypes = NewTypes;

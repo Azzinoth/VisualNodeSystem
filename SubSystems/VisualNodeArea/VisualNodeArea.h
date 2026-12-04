@@ -154,6 +154,7 @@ namespace VisNodeSys
 	{
 		friend class GroupComment;
 		friend class Node;
+		friend class SubAreaNode;
 		friend NodeSystem;
 	public:
 		NodeArea(const FEUUID& ID = FEUUID());
@@ -517,6 +518,9 @@ namespace VisNodeSys
 		// Checks that refuse a load before anything in the area is changed.
 		bool ShouldProceedWithLoading(const Json::Value& Root) const;
 		void LoadFromJsonInternal(Json::Value& Root);
+		// The area as a JSON object and not as text, a SubAreaNode saves its owned area this way.
+		Json::Value ToJsonObject() const;
+		bool LoadFromJsonObject(Json::Value& Root);
 		// Sockets of link nodes and of sub area boundary nodes mirror sockets of nodes that are not reloaded with this area.
 		bool IsSavedDataMatchingMirrorPartners(const Json::Value& Root) const;
 		bool WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData, std::unordered_map<FEUUID, Node*>& LoadedNodes);

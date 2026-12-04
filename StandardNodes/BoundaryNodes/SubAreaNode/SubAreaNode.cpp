@@ -132,7 +132,7 @@ Json::Value SubAreaNode::ToJson()
 	if (OwnedArea != nullptr)
 	{
 		Result["OwnedAreaID"] = ToString(OwnedArea->GetID());
-		Result["OwnedAreaData"] = OwnedArea->ToJson();
+		Result["OwnedAreaData"] = OwnedArea->ToJsonObject();
 		Result["SubAreaInputNodeID"] = ToString(SubAreaInputNodeID);
 		Result["SubAreaOutputNodeID"] = ToString(SubAreaOutputNodeID);
 	}
@@ -153,7 +153,8 @@ bool SubAreaNode::FromJson(const Json::Value& Json)
 	if (!Json.isMember("OwnedAreaID") || !Json["OwnedAreaID"].isString())
 		return false;
 
-	if (!Json.isMember("OwnedAreaData") || !Json["OwnedAreaData"].isString())
+	// Versions before v0.4.1 saved the owned area as text.
+	if (!Json.isMember("OwnedAreaData") || (!Json["OwnedAreaData"].isObject() && !Json["OwnedAreaData"].isString()))
 		return false;
 
 	if (!Json.isMember("SubAreaInputNodeID") || !Json["SubAreaInputNodeID"].isString())
@@ -181,7 +182,18 @@ bool SubAreaNode::FromJson(const Json::Value& Json)
 	if (LoadedArea == nullptr)
 	{
 		NodeArea* NewOwnedArea = NODE_SYSTEM.CreateNodeArea();
-		if (!NewOwnedArea->LoadFromJson(Json["OwnedAreaData"].asString()))
+		bool bOwnedAreaLoaded = false;
+		if (Json["OwnedAreaData"].isString())
+		{
+			bOwnedAreaLoaded = NewOwnedArea->LoadFromJson(Json["OwnedAreaData"].asString());
+		}
+		else
+		{
+			Json::Value OwnedAreaData = Json["OwnedAreaData"];
+			bOwnedAreaLoaded = NewOwnedArea->LoadFromJsonObject(OwnedAreaData);
+		}
+
+		if (!bOwnedAreaLoaded)
 		{
 			NODE_SYSTEM.DeleteNodeArea(NewOwnedArea);
 			if (PreviouslyOwnedArea != nullptr)

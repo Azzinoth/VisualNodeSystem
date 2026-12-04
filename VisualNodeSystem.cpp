@@ -1391,7 +1391,13 @@ std::string NodeSystem::ToJson() const
 	// Finally we need to save all node areas.
 	Json::Value NodeAreasJson(Json::objectValue);
 	for (size_t i = 0; i < Areas.size(); i++)
+	{
+		// An area owned by a SubAreaNode is saved inside that node.
+		if (FindOwnerSubAreaNode(Areas[i]->GetID()) != nullptr)
+			continue;
+
 		NodeAreasJson[ToString(Areas[i]->GetID())] = Areas[i]->ToJson();
+	}
 	Root["NodeAreas"] = std::move(NodeAreasJson);
 
 	// Areas are saved under their IDs, a JSON object does not keep the order of its keys, so the order is saved explicitly.
@@ -1745,7 +1751,9 @@ bool NodeSystem::TryToFixDanglingLinkNode(LinkNode* LinkNodeToFix, bool bForceRe
 			return false;
 
 		bool bIsInputNode = LinkNodeToFix->IsInputNode();
-		LinkNode* PartnerNode = CreateLinkNodeInternal(!bIsInputNode);
+		// CreateLinkNodeInternal is not used here, it would add an EXECUTE socket that the link node may not have.
+		LinkNode* PartnerNode = new LinkNode();
+		PartnerNode->bHaveInput = !bIsInputNode;
 		PartnerNode->bHaveOutput = bIsInputNode;
 		if (!PartnerNodeArea->AddNode(PartnerNode))
 		{
@@ -1754,10 +1762,8 @@ bool NodeSystem::TryToFixDanglingLinkNode(LinkNode* LinkNodeToFix, bool bForceRe
 		}
 
 		// Recreate all sockets for partner node based on the current link node.
-		// Skip the sockets CreateLinkNodeInternal already created on the partner.
 		std::vector<NodeSocket*>& SocketsToCopy = bIsInputNode ? LinkNodeToFix->Input : LinkNodeToFix->Output;
-		std::vector<NodeSocket*>& PartnerNodeSockets = bIsInputNode ? PartnerNode->Output : PartnerNode->Input;
-		for (size_t i = PartnerNodeSockets.size(); i < SocketsToCopy.size(); i++)
+		for (size_t i = 0; i < SocketsToCopy.size(); i++)
 		{
 			PartnerNode->AddSocketInternal(SocketsToCopy[i]->GetAllowedTypes(), SocketsToCopy[i]->GetName(), SocketsToCopy[i]->GetFlowDirection());
 		}
@@ -2029,8 +2035,7 @@ bool NodeSystem::DeleteSocketFromMirrorNode(const FEUUID& NodeID, const FEUUID& 
 		return false;
 
 	NodeSocket* CurrentSocket = MirrorNode->GetSocketByID(SocketID);
-	size_t SocketIndex = MirrorNode->GetSocketIndexByID(SocketID);
-	if (SocketIndex == 0)
+	if (MirrorNode->IsExecuteSocket(CurrentSocket))
 		return false; // We should never delete execution socket.
 
 	std::pair<SocketMirrorNode*, NodeSocket*> PartnerData = GetAppropriatePartnerAndSocket(MirrorNode, CurrentSocket);
@@ -2094,11 +2099,8 @@ bool NodeSystem::SyncMirrorNodeSocketAllowedTypes(const FEUUID& NodeID, const FE
 	if (MirrorNode->IsDangling())
 		return false;
 
+	// The execution socket never gets here, NodeSocket::SetAllowedTypes refuses to change its types.
 	NodeSocket* CurrentSocket = CurrentNode->GetSocketByID(SocketID);
-	size_t SocketIndex = CurrentNode->GetSocketIndexByID(SocketID);
-	if (SocketIndex == 0)
-		return false; // We should never change execution socket types.
-
 	std::pair<SocketMirrorNode*, NodeSocket*> PartnerData = GetAppropriatePartnerAndSocket(MirrorNode, CurrentSocket);
 	if (PartnerData.first == nullptr || PartnerData.second == nullptr)
 		return false;

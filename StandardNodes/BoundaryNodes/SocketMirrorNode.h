@@ -48,5 +48,7 @@ namespace VisNodeSys
 
         bool DeleteSocket(const FEUUID& SocketID);
         bool DeleteSocket(NodeSocket* Socket);
+
+        bool IsExecuteSocket(const NodeSocket* Socket) const;
     };
 }

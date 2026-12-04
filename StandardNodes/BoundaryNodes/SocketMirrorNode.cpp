@@ -226,6 +226,16 @@ bool SocketMirrorNode::AddSocket(NodeSocket* Socket)
 	return bLocalAdded;
 }
 
+bool SocketMirrorNode::IsExecuteSocket(const NodeSocket* Socket) const
+{
+	if (Socket == nullptr || Socket->GetParent() != this)
+		return false;
+
+	// A mirror node created without execution flow nodes has no EXECUTE socket, its first socket is a usual one.
+	const std::vector<std::string>& AllowedTypes = Socket->GetAllowedTypes();
+	return !AllowedTypes.empty() && AllowedTypes[0] == "EXECUTE" && GetSocketIndexByID(Socket->GetID()) == 0;
+}
+
 bool SocketMirrorNode::DeleteSocket(const FEUUID& SocketID)
 {
 	return DeleteSocket(GetSocketByID(SocketID));
@@ -236,8 +246,8 @@ bool SocketMirrorNode::DeleteSocket(NodeSocket* Socket)
 	if (Socket == nullptr)
 		return false;
 
-	if (!Socket->GetAllowedTypes().empty() && Socket->GetAllowedTypes()[0] == "EXECUTE" && GetSocketIndexByID(Socket->GetID()) == 0)
-		return false; // We should never change execution socket types.
+	if (IsExecuteSocket(Socket))
+		return false; // We should never delete execution socket.
 
 	// If the local socket can not be deleted, do not delete the partner socket either.
 	if (!Socket->CanBeDeletedByUser())
@@ -455,7 +465,7 @@ void SocketMirrorNode::Draw()
 			std::vector<NodeSocket*>& SocketsToWorkWith = bInputFlowSide ? Input : Output;
 			for (size_t i = 0; i < SocketsToWorkWith.size(); i++)
 			{
-				if (i == 0)
+				if (IsExecuteSocket(SocketsToWorkWith[i]))
 					continue;
 
 				FEUUID SocketID = SocketsToWorkWith[i]->GetID();
@@ -531,7 +541,7 @@ void SocketMirrorNode::Draw()
 			std::vector<NodeSocket*>& SocketsToWorkWith = bInputFlowSide ? Input : Output;
 			for (size_t i = 0; i < SocketsToWorkWith.size(); i++)
 			{
-				if (i == 0)
+				if (IsExecuteSocket(SocketsToWorkWith[i]))
 					continue;
 
 				FEUUID SocketID = SocketsToWorkWith[i]->GetID();

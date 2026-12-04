@@ -213,8 +213,17 @@ bool NodeArea::SaveNodesToFile(std::string FilePath, std::vector<Node*> Nodes)
 
 std::string NodeArea::ToJson() const
 {
+	Json::StreamWriterBuilder Builder;
+	// Tweak the builder settings for a more compact JSON output.
+	Builder.settings_["indentation"] = "";
+	Builder.settings_["commentStyle"] = "None";
+
+	return Json::writeString(Builder, ToJsonObject());
+}
+
+Json::Value NodeArea::ToJsonObject() const
+{
 	Json::Value Root;
-	std::ofstream SaveFile;
 
 	Root["ID"] = ToString(GetID());
 	Root["Name"] = GetName();
@@ -294,13 +303,7 @@ std::string NodeArea::ToJson() const
 	Root["RenderOffset"]["X"] = RenderOffset.x;
 	Root["RenderOffset"]["Y"] = RenderOffset.y;
 
-	Json::StreamWriterBuilder Builder;
-	// Tweak the builder settings for a more compact JSON output.
-	Builder.settings_["indentation"] = "";
-	Builder.settings_["commentStyle"] = "None";
-	const std::string JsonText = Json::writeString(Builder, Root);
-
-	return JsonText;
+	return Root;
 }
 
 std::pair<int, int> NodeArea::FindOutOfOrderConnectionPair(Json::Value& Root, std::vector<Json::String>& ConnectionList, std::unordered_map<FEUUID, Node*>& LoadedNodes)
@@ -480,7 +483,15 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 		bParsed = Reader->parse(JsonText.c_str(), JsonText.c_str() + JsonText.size(), &Root, &Error);
 	}
 
-	if (!bParsed || !ShouldProceedWithLoading(Root))
+	if (!bParsed)
+		return false;
+
+	return LoadFromJsonObject(Root);
+}
+
+bool NodeArea::LoadFromJsonObject(Json::Value& Root)
+{
+	if (!ShouldProceedWithLoading(Root))
 		return false;
 
 	// Loading deletes link nodes of this area, their partners in linked areas are kept to be linked again after the load.
