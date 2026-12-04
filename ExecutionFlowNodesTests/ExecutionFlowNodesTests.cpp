@@ -1475,3 +1475,88 @@ TEST(ExecutionFlowNodesTests, ExecuteNodeNetwork_RingThatEndsByItself_IsExecuted
 
 	NODE_SYSTEM.Clear();
 }
+
+// Condition for a WhileLoopNode that stays true until it was read ReadLimit times, so a loop that does not end by itself can not hang the test.
+class CountingConditionNode : public Node
+{
+public:
+	int ReadLimit = 0;
+	int ReadCount = 0;
+	bool bValue = true;
+
+	CountingConditionNode() : Node()
+	{
+		Type = "CountingConditionNode";
+		AddSocket(new NodeSocket(this, "BOOL", "out", NodeSocket::SocketFlow::Output));
+		Output[0]->SetFunctionToOutputData([this]() -> void* {
+			ReadCount++;
+			bValue = ReadCount < ReadLimit;
+			return &bValue;
+		});
+	}
+};
+
+// After the stack limit stopped an endless ring in the body of a WhileLoopNode, nothing can be executed anymore,
+// so the loop has to end although its condition is still true.
+TEST(ExecutionFlowNodesTests, WhileLoopNode_EndlessRingInBody_LoopEndsAfterStackLimitStop)
+{
+	size_t TotalStackSize = 0;
+	size_t RemainingStackSize = 0;
+	if (!NODE_CORE.GetStackInformation(TotalStackSize, RemainingStackSize))
+		GTEST_SKIP() << "Stack size can not be measured on this platform.";
+
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+	LocalNodeArea->SetSaveExecutedNodes(true);
+
+	WhileLoopNode* While = new WhileLoopNode();
+	CountingConditionNode* Condition = new CountingConditionNode();
+	Condition->ReadLimit = 1000;
+	IntegerVariableNode* FirstNode = new IntegerVariableNode();
+	IntegerVariableNode* SecondNode = new IntegerVariableNode();
+	IntegerVariableNode* NodeAfterLoop = new IntegerVariableNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(While));
+	ASSERT_TRUE(LocalNodeArea->AddNode(Condition));
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstNode));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondNode));
+	ASSERT_TRUE(LocalNodeArea->AddNode(NodeAfterLoop));
+
+	// Condition => While, While "Loop Body" => endless ring of two nodes, While "Completed" => NodeAfterLoop.
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(Condition, 0, While, 1));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(While, 0, FirstNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(FirstNode, 0, SecondNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(SecondNode, 0, FirstNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(While, 1, NodeAfterLoop, 0));
+	ASSERT_TRUE(LocalNodeArea->SetExecutionEntryNode(While));
+
+	EXPECT_FALSE(LocalNodeArea->ExecuteNodeNetwork());
+	EXPECT_TRUE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+
+	// The loop ended by itself, not because the condition ran out.
+	EXPECT_LT(Condition->ReadCount, Condition->ReadLimit);
+
+	// "Completed" is not triggered for a run that was stopped.
+	const std::vector<Node*> ExecutedNodes = LocalNodeArea->GetLastExecutedNodes();
+	EXPECT_GT(ExecutedNodes.size(), 2);
+	size_t NodeAfterLoopExecutionCount = 0;
+	for (size_t i = 0; i < ExecutedNodes.size(); i++)
+	{
+		if (ExecutedNodes[i] == NodeAfterLoop)
+			NodeAfterLoopExecutionCount++;
+	}
+	EXPECT_EQ(NodeAfterLoopExecutionCount, 0);
+
+	// After the ring is opened the loop works as usual: the body runs until the condition becomes false, then "Completed".
+	ASSERT_TRUE(LocalNodeArea->TryToDisconnect(SecondNode, 0, FirstNode, 0));
+	Condition->ReadCount = 0;
+	Condition->ReadLimit = 5;
+	EXPECT_TRUE(LocalNodeArea->ExecuteNodeNetwork());
+	EXPECT_FALSE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	EXPECT_EQ(Condition->ReadCount, 5);
+	// While once, four passes of the body with two nodes each, then NodeAfterLoop.
+	EXPECT_EQ(LocalNodeArea->GetLastExecutedNodes().size(), 10);
+
+	NODE_SYSTEM.Clear();
+}
