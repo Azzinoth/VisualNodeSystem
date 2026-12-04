@@ -82,7 +82,7 @@ namespace VisNodeSys
 		// JSON has no NaN, it is saved as null and is read back as NaN.
 		static bool ReadFloatFromJson(const Json::Value& Value, float& Result);
 
-		void SetToDefaultState();
+		bool ShouldProceedWithLoading(const Json::Value& Json) const;
 	public:
 		Node(const FEUUID& ID = FEUUID());
 		Node(const Node& Other);

@@ -520,6 +520,7 @@ namespace VisNodeSys
 		// Sockets of link nodes and of sub area boundary nodes mirror sockets of nodes that are not reloaded with this area.
 		bool IsSavedDataMatchingMirrorPartners(const Json::Value& Root) const;
 		bool WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData, std::unordered_map<FEUUID, Node*>& LoadedNodes);
+		void RestoreSavedOrderOfConnections(const Json::Value& SavedConnections, const std::vector<Json::String>& KeysInSavedOrder);
 	};
 #include "VisualNodeArea.inl"
 }

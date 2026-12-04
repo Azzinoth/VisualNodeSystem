@@ -633,6 +633,9 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 				if (!WorkOnLoadedConnection(Root, ConnectionData, LoadedNodes))
 					continue;
 			}
+
+			// Retried connections were added last, so the saved order has to be restored.
+			RestoreSavedOrderOfConnections(Root["Connections"], ValidConnectionKeys);
 		}
 	}
 
@@ -666,6 +669,46 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 		{
 			SetRenderOffset(ImVec2(Offset["X"].asFloat(), Offset["Y"].asFloat()));
 		}
+	}
+}
+
+void NodeArea::RestoreSavedOrderOfConnections(const Json::Value& SavedConnections, const std::vector<Json::String>& KeysInSavedOrder)
+{
+	std::vector<Connection*> OrderedConnections;
+	std::unordered_set<Connection*> AlreadyOrdered;
+	for (size_t i = 0; i < KeysInSavedOrder.size(); i++)
+	{
+		const Json::Value& ConnectionData = SavedConnections[KeysInSavedOrder[i]];
+		const NodeSocket* OutSocket = GetSocketByID(FromStringLegacyCompatible(ConnectionData["Out"]["NodeID"].asCString()), FromStringLegacyCompatible(ConnectionData["Out"]["SocketID"].asCString()));
+		const NodeSocket* InSocket = GetSocketByID(FromStringLegacyCompatible(ConnectionData["In"]["NodeID"].asCString()), FromStringLegacyCompatible(ConnectionData["In"]["SocketID"].asCString()));
+		if (OutSocket == nullptr || InSocket == nullptr)
+			continue;
+
+		Connection* LoadedConnection = GetConnection(OutSocket, InSocket);
+		if (LoadedConnection != nullptr && AlreadyOrdered.insert(LoadedConnection).second)
+			OrderedConnections.push_back(LoadedConnection);
+	}
+
+	// Connections that are not in the saved data, for example created by callbacks, go after the saved ones.
+	for (size_t i = 0; i < Connections.size(); i++)
+	{
+		if (AlreadyOrdered.find(Connections[i]) == AlreadyOrdered.end())
+			OrderedConnections.push_back(Connections[i]);
+	}
+
+	Connections = OrderedConnections;
+
+	// Sockets list their connected sockets in the order the connections were created in.
+	for (size_t i = 0; i < Connections.size(); i++)
+	{
+		Connections[i]->Out->ConnectedSockets.clear();
+		Connections[i]->In->ConnectedSockets.clear();
+	}
+
+	for (size_t i = 0; i < Connections.size(); i++)
+	{
+		Connections[i]->Out->ConnectedSockets.push_back(Connections[i]->In);
+		Connections[i]->In->ConnectedSockets.push_back(Connections[i]->Out);
 	}
 }
 

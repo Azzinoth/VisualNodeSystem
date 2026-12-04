@@ -289,44 +289,39 @@ Json::Value Node::ToJson()
 	return Result;
 }
 
-void Node::SetToDefaultState()
+static bool AreSavedSocketsValid(const Json::Value& SavedSockets)
 {
-	for (NodeSocket* Socket : Input)
-		delete Socket;
-	Input.clear();
+	if (SavedSockets.isNull())
+		return true;
 
-	for (NodeSocket* Socket : Output)
-		delete Socket;
-	Output.clear();
+	if (!SavedSockets.isObject())
+		return false;
 
-	Node* NewNode = new Node();
-	FEUUID CurrentID = ID;
-	NodeArea* CurrentParentArea = ParentArea;
-	*this = *NewNode;
-	delete NewNode;
+	for (unsigned int i = 0; i < SavedSockets.size(); i++)
+	{
+		const std::string Key = std::to_string(i);
+		if (!SavedSockets.isMember(Key) || !SavedSockets[Key].isObject() ||
+			!SavedSockets[Key].isMember("ID") || !SavedSockets[Key]["ID"].isString() ||
+			!SavedSockets[Key].isMember("Name") || !SavedSockets[Key]["Name"].isString() ||
+			!SavedSockets[Key].isMember("AllowedTypes") || !SavedSockets[Key]["AllowedTypes"].isArray())
+			return false;
 
-	// To preserve the ID of the node and the area it is in, we set them back after copying.
-	ID = CurrentID;
-	ParentArea = CurrentParentArea;
+		const Json::Value& AllowedTypes = SavedSockets[Key]["AllowedTypes"];
+		for (unsigned int j = 0; j < AllowedTypes.size(); j++)
+		{
+			if (!AllowedTypes[j].isString())
+				return false;
+		}
+	}
+
+	return true;
 }
 
-bool Node::FromJson(const Json::Value& Json)
+bool Node::ShouldProceedWithLoading(const Json::Value& Json) const
 {
-	if (ParentArea != nullptr && Json.isObject() && Json.isMember("ID") && Json["ID"].isString())
-	{
-		const FEUUID LoadedID = FromStringLegacyCompatible(Json["ID"].asCString());
-		if (LoadedID != ID && NODE_SYSTEM.GetNodeByID(LoadedID) != nullptr)
-			return false;
-	}
-
-	if (ParentArea != nullptr && !ParentArea->DeleteAllConnections(this))
-		return false;
-
+	// FE_TO_DO: Implement a more robust user notification system (e.g., logging, UI warning).
 	if (!Json.isObject())
-	{
-		SetToDefaultState();
 		return false;
-	}
 
 	if (!Json.isMember("ID") || !Json["ID"].isString() ||
 		!Json.isMember("NodeType") || !Json["NodeType"].isString() ||
@@ -337,17 +332,34 @@ bool Node::FromJson(const Json::Value& Json)
 		!Json["Size"].isMember("X") || !Json["Size"]["X"].isNumeric() ||
 		!Json["Size"].isMember("Y") || !Json["Size"]["Y"].isNumeric() ||
 		!Json.isMember("Name") || !Json["Name"].isString())
-	{
-		// FE_TO_DO: Implement a more robust user notification system (e.g., logging, UI warning).
-		SetToDefaultState();
 		return false;
+
+	// Refuse to load on type mismatch.
+	if (Json["NodeType"].asString() != Type)
+		return false;
+
+	if (ParentArea != nullptr)
+	{
+		const FEUUID LoadedID = FromStringLegacyCompatible(Json["ID"].asCString());
+		if (LoadedID != ID && NODE_SYSTEM.GetNodeByID(LoadedID) != nullptr)
+			return false;
 	}
+
+	return AreSavedSocketsValid(Json["Input"]) && AreSavedSocketsValid(Json["Output"]);
+}
+
+bool Node::FromJson(const Json::Value& Json)
+{
+	if (!ShouldProceedWithLoading(Json))
+		return false;
+
+	if (ParentArea != nullptr && !ParentArea->DeleteAllConnections(this))
+		return false;
 
 	const FEUUID SavedID = FromStringLegacyCompatible(Json["ID"].asCString());
 	if (!IsNull(SavedID))
 		ID = SavedID;
 
-	Type = Json["NodeType"].asCString();
 	if (Json.isMember("NodeStyle") && Json["NodeStyle"].isInt())
 	{
 		const int SavedStyle = Json["NodeStyle"].asInt();
@@ -378,12 +390,6 @@ bool Node::FromJson(const Json::Value& Json)
 	if (Json.isMember("MaxOutputLabelWidth") && Json["MaxOutputLabelWidth"].isNumeric())
 		MaxOutputLabelWidth = Json["MaxOutputLabelWidth"].asFloat();
 
-	if (!Json["Input"].isNull() && !Json["Input"].isObject())
-	{
-		SetToDefaultState();
-		return false;
-	}
-
 	const std::vector<Json::String> InputsList = Json["Input"].getMemberNames();
 	for (size_t i = 0; i < Input.size(); i++)
 	{
@@ -397,34 +403,13 @@ bool Node::FromJson(const Json::Value& Json)
 	for (size_t i = 0; i < Input.size(); i++)
 	{
 		const std::string Key = std::to_string(i);
-		if (!Json["Input"].isMember(Key) || !Json["Input"][Key].isObject() ||
-			!Json["Input"][Key].isMember("ID") || !Json["Input"][Key]["ID"].isString() ||
-			!Json["Input"][Key].isMember("Name") || !Json["Input"][Key]["Name"].isString() ||
-			!Json["Input"][Key].isMember("AllowedTypes") || !Json["Input"][Key]["AllowedTypes"].isArray())
-		{
-			// TO-DO: Implement a more robust user notification system (e.g., logging, UI warning).
-
-			// Safest recovery strategy: Reset the node to a default state.
-			// This avoids potential crashes or undefined behavior from mismatched data.
-			SetToDefaultState();
-			return false;
-		}
-
 		FEUUID ID = FromStringLegacyCompatible(Json["Input"][Key]["ID"].asCString());
 		const std::string Name = Json["Input"][Key]["Name"].asCString();
 
 		const Json::Value& AllowedTypesArray = Json["Input"][Key]["AllowedTypes"];
 		std::vector<std::string> AllowedTypes;
 		for (unsigned int j = 0; j < AllowedTypesArray.size(); j++)
-		{
-			if (!AllowedTypesArray[j].isString())
-			{
-				SetToDefaultState();
-				return false;
-			}
-
 			AllowedTypes.push_back(AllowedTypesArray[j].asString());
-		}
 
 		Input[i] = new NodeSocket(this, AllowedTypes, Name, NodeSocket::SocketFlow::Input);
 		if (!IsNull(ID))
@@ -432,12 +417,6 @@ bool Node::FromJson(const Json::Value& Json)
 
 		if (Json["Input"][Key].isMember("CanBeDeletedByUser") && Json["Input"][Key]["CanBeDeletedByUser"].isBool())
 			Input[i]->SetCanBeDeletedByUser(Json["Input"][Key]["CanBeDeletedByUser"].asBool());
-	}
-
-	if (!Json["Output"].isNull() && !Json["Output"].isObject())
-	{
-		SetToDefaultState();
-		return false;
 	}
 
 	const std::vector<Json::String> OutputsList = Json["Output"].getMemberNames();
@@ -451,34 +430,13 @@ bool Node::FromJson(const Json::Value& Json)
 	for (size_t i = 0; i < Output.size(); i++)
 	{
 		const std::string Key = std::to_string(i);
-		if (!Json["Output"].isMember(Key) || !Json["Output"][Key].isObject() ||
-			!Json["Output"][Key].isMember("ID") || !Json["Output"][Key]["ID"].isString() ||
-			!Json["Output"][Key].isMember("Name") || !Json["Output"][Key]["Name"].isString() ||
-			!Json["Output"][Key].isMember("AllowedTypes") || !Json["Output"][Key]["AllowedTypes"].isArray())
-		{
-			// FE_TO_DO: Implement a more robust user notification system (e.g., logging, UI warning).
-
-			// Safest recovery strategy: Reset the node to a default state.
-			// This avoids potential crashes or undefined behavior from mismatched data.
-			SetToDefaultState();
-			return false;
-		}
-
 		FEUUID ID = FromStringLegacyCompatible(Json["Output"][Key]["ID"].asCString());
 		const std::string Name = Json["Output"][Key]["Name"].asCString();
 
 		const Json::Value& AllowedTypesArray = Json["Output"][Key]["AllowedTypes"];
 		std::vector<std::string> AllowedTypes;
 		for (unsigned int j = 0; j < AllowedTypesArray.size(); j++)
-		{
-			if (!AllowedTypesArray[j].isString())
-			{
-				SetToDefaultState();
-				return false;
-			}
-
 			AllowedTypes.push_back(AllowedTypesArray[j].asString());
-		}
 
 		Output[i] = new NodeSocket(this, AllowedTypes, Name, NodeSocket::SocketFlow::Output);
 		if (!IsNull(ID))
