@@ -1985,3 +1985,103 @@ TEST(LinkNodeTests, ReloadOfLinkedArea_SaveWithOtherSocketsOfLinkNode_IsRefused)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(LinkNodeTests, TryToFixDanglingLinkNode_LinkNodeWithoutExecuteSocket_RestoredPartnerGetsSameSockets)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* UpstreamArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* DownstreamArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(UpstreamArea, nullptr);
+	ASSERT_NE(DownstreamArea, nullptr);
+
+	std::pair<FEUUID, FEUUID> LinkResult;
+	ASSERT_TRUE(NODE_SYSTEM.LinkNodeAreas(UpstreamArea->GetID(), DownstreamArea->GetID(), &LinkResult));
+	LinkNode* UpstreamLinkNode = dynamic_cast<LinkNode*>(NODE_SYSTEM.GetNodeByID(LinkResult.first));
+	ASSERT_NE(UpstreamLinkNode, nullptr);
+	ASSERT_TRUE(UpstreamLinkNode->AddSocket({ "INT" }, "A"));
+	ASSERT_TRUE(UpstreamLinkNode->AddSocket({ "FLOAT" }, "B"));
+
+	// A copy of a link node is dangling until its partner is restored.
+	TEST_TOOLS.SimulateCopyPasteNodes({ UpstreamLinkNode }, UpstreamArea);
+	LinkNode* PastedLinkNode = nullptr;
+	std::vector<LinkNode*> UpstreamLinkNodes = UpstreamArea->GetNodesByType<LinkNode>();
+	for (size_t i = 0; i < UpstreamLinkNodes.size(); i++)
+	{
+		if (UpstreamLinkNodes[i] != UpstreamLinkNode)
+			PastedLinkNode = UpstreamLinkNodes[i];
+	}
+
+	ASSERT_NE(PastedLinkNode, nullptr);
+	ASSERT_TRUE(PastedLinkNode->IsDangling());
+
+	// A link node saved by a build without execution flow nodes has no EXECUTE socket, its first socket is a data socket.
+	Json::Value NodeJson = PastedLinkNode->ToJson();
+	Json::Value SocketsWithoutExecute(Json::objectValue);
+	for (unsigned int i = 1; i < NodeJson["Input"].size(); i++)
+		SocketsWithoutExecute[std::to_string(i - 1)] = NodeJson["Input"][std::to_string(i)];
+	NodeJson["Input"] = SocketsWithoutExecute;
+	ASSERT_TRUE(PastedLinkNode->FromJson(NodeJson));
+	ASSERT_EQ(PastedLinkNode->GetInputSocketCount(), 2);
+
+	ASSERT_TRUE(NODE_SYSTEM.TryToFixDanglingLinkNode(PastedLinkNode, true));
+	Node* RestoredPartnerNode = PastedLinkNode->GetPartnerNode();
+	ASSERT_NE(RestoredPartnerNode, nullptr);
+	ASSERT_EQ(RestoredPartnerNode->GetOutputSocketCount(), 2);
+	for (size_t i = 0; i < 2; i++)
+	{
+		NodeSocket* OwnSocket = PastedLinkNode->GetSocketByIndex(i, NodeSocket::SocketFlow::Input);
+		NodeSocket* PartnerSocket = RestoredPartnerNode->GetSocketByIndex(i, NodeSocket::SocketFlow::Output);
+		EXPECT_EQ(PartnerSocket->GetAllowedTypes(), OwnSocket->GetAllowedTypes());
+		EXPECT_EQ(PartnerSocket->GetName(), OwnSocket->GetName());
+	}
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(LinkNodeTests, LinkNodesWithoutExecuteSocket_FirstSocketCanBeRetypedAndDeleted)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* UpstreamArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* DownstreamArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(UpstreamArea, nullptr);
+	ASSERT_NE(DownstreamArea, nullptr);
+
+	std::pair<FEUUID, FEUUID> LinkResult;
+	ASSERT_TRUE(NODE_SYSTEM.LinkNodeAreas(UpstreamArea->GetID(), DownstreamArea->GetID(), &LinkResult));
+	LinkNode* UpstreamLinkNode = dynamic_cast<LinkNode*>(NODE_SYSTEM.GetNodeByID(LinkResult.first));
+	LinkNode* DownstreamLinkNode = dynamic_cast<LinkNode*>(NODE_SYSTEM.GetNodeByID(LinkResult.second));
+	ASSERT_NE(UpstreamLinkNode, nullptr);
+	ASSERT_NE(DownstreamLinkNode, nullptr);
+	ASSERT_TRUE(UpstreamLinkNode->AddSocket({ "INT" }, "A"));
+	ASSERT_TRUE(UpstreamLinkNode->AddSocket({ "INT" }, "B"));
+
+	// Link nodes saved by a build without execution flow nodes have no EXECUTE socket, their first socket is a data socket.
+	auto RemoveExecuteSocket = [](LinkNode* CurrentNode, const char* SocketsKey) -> bool {
+		Json::Value NodeJson = CurrentNode->ToJson();
+		Json::Value SocketsWithoutExecute(Json::objectValue);
+		for (unsigned int i = 1; i < NodeJson[SocketsKey].size(); i++)
+			SocketsWithoutExecute[std::to_string(i - 1)] = NodeJson[SocketsKey][std::to_string(i)];
+		NodeJson[SocketsKey] = SocketsWithoutExecute;
+
+		return CurrentNode->FromJson(NodeJson);
+	};
+
+	ASSERT_TRUE(RemoveExecuteSocket(UpstreamLinkNode, "Input"));
+	ASSERT_TRUE(RemoveExecuteSocket(DownstreamLinkNode, "Output"));
+	ASSERT_EQ(UpstreamLinkNode->GetInputSocketCount(), 2);
+	ASSERT_EQ(DownstreamLinkNode->GetOutputSocketCount(), 2);
+
+	NodeSocket* FirstSocket = UpstreamLinkNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Input);
+	FirstSocket->SetAllowedTypes({ "FLOAT" });
+	EXPECT_EQ(DownstreamLinkNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->GetAllowedTypes(), std::vector<std::string>{ "FLOAT" });
+
+	EXPECT_TRUE(UpstreamLinkNode->DeleteSocket(FirstSocket));
+	ASSERT_EQ(UpstreamLinkNode->GetInputSocketCount(), 1);
+	ASSERT_EQ(DownstreamLinkNode->GetOutputSocketCount(), 1);
+	EXPECT_EQ(UpstreamLinkNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Input)->GetName(), "B");
+	EXPECT_EQ(DownstreamLinkNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->GetName(), "B");
+
+	NODE_SYSTEM.Clear();
+}

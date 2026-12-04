@@ -3122,3 +3122,32 @@ TEST(SubAreaNodeTests, ReloadOfOwnedArea_SaveWithOtherSocketsOfBoundaryNode_IsRe
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(SubAreaNodeTests, NestedSubAreas_SavedSizeGrowsEvenlyWithDepth)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* CurrentArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(CurrentArea, nullptr);
+
+	// Every level adds the same content: a SubAreaNode and its owned area with two boundary nodes.
+	std::vector<size_t> SavedSizes;
+	for (size_t i = 0; i < 6; i++)
+	{
+		SubAreaNode* NewSubAreaNode = NODE_SYSTEM.CreateSubAreaNode(CurrentArea->GetID());
+		ASSERT_NE(NewSubAreaNode, nullptr);
+		CurrentArea = NewSubAreaNode->GetOwnedArea();
+		ASSERT_NE(CurrentArea, nullptr);
+
+		SavedSizes.push_back(NODE_SYSTEM.ToJson().size());
+	}
+
+	const size_t CostOfSecondLevel = SavedSizes[1] - SavedSizes[0];
+	const size_t CostOfLastLevel = SavedSizes[5] - SavedSizes[4];
+	EXPECT_LE(CostOfLastLevel, CostOfSecondLevel * 2);
+
+	ASSERT_TRUE(NODE_SYSTEM.LoadFromJson(NODE_SYSTEM.ToJson()));
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaCount(), 7);
+
+	NODE_SYSTEM.Clear();
+}
