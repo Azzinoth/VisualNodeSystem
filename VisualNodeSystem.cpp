@@ -1413,7 +1413,7 @@ bool NodeSystem::SaveToFile(const std::string& FilePath) const
 		
 	SaveFile << JsonFile;
 	SaveFile.close();
-	return true;
+	return SaveFile.good();
 }
 
 bool NodeSystem::LoadFromJson(const std::string& JsonText)

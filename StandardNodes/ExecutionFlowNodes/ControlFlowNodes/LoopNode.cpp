@@ -142,7 +142,8 @@ void LoopNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, N
 			{
 				for (size_t j = 0; j < Output[0]->GetConnectedSockets().size(); j++)
 				{
-					ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[j], EXECUTE);
+					if (!ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[j], EXECUTE))
+						return;
 				}
 			}
 		}

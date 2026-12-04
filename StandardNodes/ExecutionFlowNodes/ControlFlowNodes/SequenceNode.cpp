@@ -49,7 +49,7 @@ bool SequenceNode::FromJson(const Json::Value& Json)
 	if (!bResult)
 		return false;
 
-	if (!Json.isMember("OutputCount") || !Json["OutputCount"].isNumeric())
+	if (!Json.isMember("OutputCount") || !Json["OutputCount"].isInt())
 		return false;
 
 	OutputCount = Json["OutputCount"].asInt();

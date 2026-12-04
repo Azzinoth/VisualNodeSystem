@@ -348,8 +348,12 @@ bool Node::FromJson(const Json::Value& Json)
 		ID = SavedID;
 
 	Type = Json["NodeType"].asCString();
-	if (Json.isMember("NodeStyle") && Json["NodeStyle"].isNumeric())
-		Style = NODE_STYLE(Json["NodeStyle"].asInt());
+	if (Json.isMember("NodeStyle") && Json["NodeStyle"].isInt())
+	{
+		const int SavedStyle = Json["NodeStyle"].asInt();
+		if (SavedStyle == DEFAULT || SavedStyle == CIRCLE)
+			Style = static_cast<NODE_STYLE>(SavedStyle);
+	}
 	Position.x = Json["Position"]["X"].asFloat();
 	Position.y = Json["Position"]["Y"].asFloat();
 	Size.x = Json["Size"]["X"].asFloat();

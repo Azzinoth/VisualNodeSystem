@@ -144,6 +144,9 @@ bool NodeCore::SetClipboardText(std::string Text)
 	}
 #elif __linux__
 	Display* DisplayConnection = XOpenDisplay(nullptr);
+	if (DisplayConnection == nullptr)
+		return false;
+
 	Window Root = DefaultRootWindow(DisplayConnection);
 
 	Atom ClipboardAtom = XInternAtom(DisplayConnection, "CLIPBOARD", False);
@@ -195,6 +198,9 @@ std::string NodeCore::GetClipboardText()
 	}
 #elif __linux__
 	Display* DisplayConnection = XOpenDisplay(nullptr);
+	if (DisplayConnection == nullptr)
+		return Text;
+
 	Window Root = DefaultRootWindow(DisplayConnection);
 
 	Atom ClipboardAtom = XInternAtom(DisplayConnection, "CLIPBOARD", False);

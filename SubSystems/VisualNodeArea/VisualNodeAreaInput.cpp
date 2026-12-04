@@ -681,7 +681,7 @@ void NodeArea::MouseDraggingGroupCommentUpdate()
 {
 	if (IsMouseRegionSelectionActive())
 	{
-		SelectedGroupComments.clear();
+		UnSelectAllGroupComments();
 		const ImVec2 RegionSize = MouseSelectRegionMax - MouseSelectRegionMin;
 
 		for (size_t i = 0; i < GroupComments.size(); i++)
@@ -960,6 +960,10 @@ bool NodeArea::PasteFromText(const std::string& Text)
 	const size_t GroupCommentCountBefore = GroupComments.size();
 
 	NODE_SYSTEM.CopyElementsTo(NewNodeArea, this);
+	delete NewNodeArea;
+
+	if (Nodes.size() <= NodeCountBefore && GroupComments.size() <= GroupCommentCountBefore)
+		return false;
 
 	// Unselect all elements.
 	UnSelectAll();
@@ -979,8 +983,7 @@ bool NodeArea::PasteFromText(const std::string& Text)
 	for (size_t i = GroupCommentCountBefore; i < GroupComments.size(); i++)
 		AddSelected(GroupComments[i]);
 
-	delete NewNodeArea;
-	return Nodes.size() > NodeCountBefore || GroupComments.size() > GroupCommentCountBefore;
+	return true;
 }
 
 bool NodeArea::CopySelectedToClipboard()

@@ -435,6 +435,8 @@ void SocketMirrorNode::Draw()
 							if (TargetNode == nullptr)
 								return;
 							NodeSocket* TargetSocket = TargetNode->GetSocketByID(TargetSocketID);
+							if (TargetSocket == nullptr)
+								return;
 							TargetSocket->SetName(Input);
 						}
 					);

@@ -138,7 +138,11 @@ void NodeArea::Clear()
 	Nodes.clear();
 	SelectedNodes.clear();
 	SelectedRerouteNodes.clear();
-	
+
+#ifdef VISUAL_NODE_SYSTEM_BUILD_EXECUTION_FLOW_NODES
+	ExecutionEntryNodeID = FEUUID();
+#endif
+
 	RenderOffset = ImVec2(0, 0);
 	NodeAreaWindow = nullptr;
 	
@@ -621,7 +625,8 @@ bool NodeArea::LoadFromJsonInternal(Json::Value& Root, const bool bParsed)
 				continue;
 			}
 
-			AddGroupComment(NewGroupComment);
+			if (!AddGroupComment(NewGroupComment))
+				delete NewGroupComment;
 		}
 	}
 

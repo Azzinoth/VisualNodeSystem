@@ -99,6 +99,10 @@ void NodeArea::RenderNode(Node* Node) const
 
 	RenderNodeSockets(Node);
 
+	// ImGui needs an item after the last cursor move.
+	ImGui::SetCursorScreenPos(Node->LeftTop);
+	ImGui::Dummy(Node->RightBottom - Node->LeftTop);
+
 	ImGui::PopID();
 }
 
