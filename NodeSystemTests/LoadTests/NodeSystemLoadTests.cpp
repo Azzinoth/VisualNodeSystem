@@ -659,3 +659,56 @@ TEST(NodeSystemLoadTest, Load_AreasWithNullNodes_AreNotDropped)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(NodeSystemLoadTest, SaveLoad_KeepsOrderOfNodeAreas)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* ParentArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(ParentArea, nullptr);
+	for (int i = 0; i < 6; i++)
+		ASSERT_NE(NODE_SYSTEM.CreateNodeArea(), nullptr);
+
+	// A sub area is created while its parent area is loaded, it has to return to its place too.
+	ASSERT_NE(NODE_SYSTEM.CreateSubAreaNode(ParentArea->GetID()), nullptr);
+	ASSERT_NE(NODE_SYSTEM.CreateNodeArea(), nullptr);
+
+	const std::vector<FEUUID> AreaIDsBeforeSave = NODE_SYSTEM.GetNodeAreaIDList();
+	ASSERT_EQ(AreaIDsBeforeSave.size(), 9);
+
+	ASSERT_TRUE(NODE_SYSTEM.LoadFromJson(NODE_SYSTEM.ToJson()));
+	EXPECT_EQ(NODE_SYSTEM.GetNodeAreaIDList(), AreaIDsBeforeSave);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeSystemLoadTest, LoadFromJson_RejectedLoad_KeepsSystemIntact)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+	ASSERT_TRUE(Area->AddNode(new Node()));
+	const FEUUID AreaID = Area->GetID();
+
+	NODE_SYSTEM.AssociateSocketTypeToColor("INT", ImColor(1.0f, 0.0f, 0.0f, 1.0f));
+	const size_t ColorAssociationCount = NODE_SYSTEM.GetAssociationsOfSocketTypeToColor("", ImColor()).size();
+
+	const std::string SavedSystem = NODE_SYSTEM.ToJson();
+	const std::vector<std::string> RejectedTexts = {
+		"",
+		SavedSystem.substr(0, SavedSystem.size() / 2),
+		R"({"SocketTypeToColorAssociations":{}})",
+		R"({"SocketTypeToColorAssociations":{},"NodeAreas":5})"
+	};
+
+	for (size_t i = 0; i < RejectedTexts.size(); i++)
+	{
+		EXPECT_FALSE(NODE_SYSTEM.LoadFromJson(RejectedTexts[i]));
+		ASSERT_NE(NODE_SYSTEM.GetNodeAreaByID(AreaID), nullptr);
+		EXPECT_EQ(NODE_SYSTEM.GetNodeAreaByID(AreaID)->GetNodeCount(), 1);
+		EXPECT_EQ(NODE_SYSTEM.GetAssociationsOfSocketTypeToColor("", ImColor()).size(), ColorAssociationCount);
+	}
+
+	NODE_SYSTEM.Clear();
+}

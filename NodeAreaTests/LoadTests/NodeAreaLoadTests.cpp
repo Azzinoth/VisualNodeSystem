@@ -1940,3 +1940,144 @@ TEST(NodeAreaLoadTest, LoadFromJson_ConnectionsIsNull_LoadsAreaWithoutConnection
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(NodeAreaLoadTest, LoadFromJson_RerouteNodesNotInChainOrder_AreDropped)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	Node* OutNode = new Node();
+	ASSERT_TRUE(OutNode->AddSocket(new NodeSocket(OutNode, "INT", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(SourceArea->AddNode(OutNode));
+
+	Node* InNode = new Node();
+	ASSERT_TRUE(InNode->AddSocket(new NodeSocket(InNode, "INT", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(SourceArea->AddNode(InNode));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(OutNode, 0, InNode, 0));
+	ASSERT_NE(SourceArea->AddRerouteNodeToConnection(OutNode, 0, InNode, 0, 0, ImVec2(100.0f, 100.0f)), nullptr);
+	ASSERT_NE(SourceArea->AddRerouteNodeToConnection(OutNode, 0, InNode, 0, 1, ImVec2(200.0f, 100.0f)), nullptr);
+	ASSERT_NE(SourceArea->AddRerouteNodeToConnection(OutNode, 0, InNode, 0, 2, ImVec2(300.0f, 100.0f)), nullptr);
+
+	const std::string OriginalJson = SourceArea->ToJson();
+	Json::Value Root;
+	JSONCPP_STRING Error;
+	Json::CharReaderBuilder Builder;
+	const std::unique_ptr<Json::CharReader> Reader(Builder.newCharReader());
+	ASSERT_EQ(Reader->parse(OriginalJson.c_str(), OriginalJson.c_str() + OriginalJson.size(), &Root, &Error), true);
+
+	// The middle reroute node says that it begins at the last one.
+	Json::Value& RerouteNodes = Root["Connections"]["0"]["RerouteConnections"];
+	ASSERT_EQ(RerouteNodes.size(), 3);
+	RerouteNodes["1"]["BeginRerouteID"] = RerouteNodes["2"]["RerouteID"];
+	Json::StreamWriterBuilder WriterBuilder;
+	const std::string EditedJson = Json::writeString(WriterBuilder, Root);
+
+	NODE_SYSTEM.DeleteNodeArea(SourceArea);
+
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LoadedArea, nullptr);
+	ASSERT_TRUE(LoadedArea->LoadFromJson(EditedJson));
+	EXPECT_EQ(LoadedArea->GetNodeCount(), 2);
+	EXPECT_EQ(LoadedArea->GetConnectionCount(), 1);
+	EXPECT_EQ(LoadedArea->GetRerouteConnectionCount(), 0);
+
+	// The same save without the damage keeps its reroute nodes.
+	ASSERT_TRUE(LoadedArea->LoadFromJson(OriginalJson));
+	EXPECT_EQ(LoadedArea->GetConnectionCount(), 1);
+	EXPECT_EQ(LoadedArea->GetRerouteConnectionCount(), 3);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaLoadTest, LoadFromJson_RejectedLoad_KeepsTargetAreaIntact)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	IntegerVariableNode* FirstNode = TEST_TOOLS.CreateIntegerVariableNode(1);
+	IntegerVariableNode* SecondNode = TEST_TOOLS.CreateIntegerVariableNode(2);
+	ASSERT_TRUE(Area->AddNode(FirstNode));
+	ASSERT_TRUE(Area->AddNode(SecondNode));
+	ASSERT_TRUE(Area->TryToConnect(FirstNode, 1, SecondNode, 1));
+
+	const std::string SavedArea = Area->ToJson();
+	const std::vector<std::string> RejectedTexts = {
+		"",
+		SavedArea.substr(0, SavedArea.size() / 2),
+		R"({"Name":"NotAnArea"})",
+		R"({"Nodes":{},"Connections":5})",
+		R"({"Nodes":{},"GroupComments":"text"})"
+	};
+
+	for (size_t i = 0; i < RejectedTexts.size(); i++)
+	{
+		EXPECT_FALSE(Area->LoadFromJson(RejectedTexts[i]));
+		EXPECT_EQ(Area->GetNodeCount(), 2);
+		EXPECT_EQ(Area->GetConnectionCount(), 1);
+	}
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaLoadTest, LoadFromJson_DataOfAnotherAreaIntoOwnedSubArea_FailsAndKeepsOwnership)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* ParentArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(ParentArea, nullptr);
+	SubAreaNode* SubArea = NODE_SYSTEM.CreateSubAreaNode(ParentArea->GetID());
+	ASSERT_NE(SubArea, nullptr);
+	NodeArea* OwnedArea = SubArea->GetOwnedArea();
+	ASSERT_NE(OwnedArea, nullptr);
+	const FEUUID OwnedAreaID = OwnedArea->GetID();
+	const std::string OwnedAreaJson = OwnedArea->ToJson();
+
+	NodeArea* OtherArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(OtherArea, nullptr);
+	ASSERT_TRUE(OtherArea->AddNode(new Node()));
+	const std::string OtherAreaJson = OtherArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(OtherArea);
+
+	EXPECT_FALSE(OwnedArea->LoadFromJson(OtherAreaJson));
+	// Data without an ID and without the boundary nodes.
+	EXPECT_FALSE(OwnedArea->LoadFromJson(R"({"Nodes":{}})"));
+
+	EXPECT_EQ(OwnedArea->GetID(), OwnedAreaID);
+	EXPECT_EQ(SubArea->GetOwnedArea(), OwnedArea);
+	EXPECT_FALSE(SubArea->IsDangling());
+
+	// Its own save is still accepted.
+	EXPECT_TRUE(OwnedArea->LoadFromJson(OwnedAreaJson));
+	EXPECT_FALSE(SubArea->IsDangling());
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaLoadTest, LoadFromJson_DataWithAnotherIDIntoLinkedArea_FailsAndKeepsLink)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* UpstreamArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* DownstreamArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(UpstreamArea, nullptr);
+	ASSERT_NE(DownstreamArea, nullptr);
+	ASSERT_TRUE(NODE_SYSTEM.LinkNodeAreas(UpstreamArea->GetID(), DownstreamArea->GetID()));
+	const FEUUID UpstreamAreaID = UpstreamArea->GetID();
+
+	NodeArea* OtherArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(OtherArea, nullptr);
+	const std::string OtherAreaJson = OtherArea->ToJson();
+	NODE_SYSTEM.DeleteNodeArea(OtherArea);
+
+	EXPECT_FALSE(UpstreamArea->LoadFromJson(OtherAreaJson));
+	EXPECT_EQ(UpstreamArea->GetID(), UpstreamAreaID);
+	EXPECT_TRUE(NODE_SYSTEM.IsLinked(UpstreamAreaID, DownstreamArea->GetID()));
+	EXPECT_EQ(DownstreamArea->GetNodeCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
