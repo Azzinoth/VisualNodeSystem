@@ -433,7 +433,7 @@ void NodeArea::RightMouseClick()
 	if (HoveredNode == nullptr)
 		UnSelectAllNodes();
 
-	if (HoveredNode == nullptr || !GetSelected().empty())
+	if (HoveredNode == nullptr)
 		bOpenMainContextMenu = true;
 
 	RightMouseClickNodesUpdate();

@@ -1123,11 +1123,18 @@ void NodeArea::RenderDefaultMainContextMenu()
 
 		if (ImGui::MenuItem("Break all connections to/from node"))
 		{
+			const FEUUID TargetNodeID = TargetNode->GetID();
 			DeleteAllConnections(TargetNode);
+			// TargetNode could have been deleted by some callbacks.
+			TargetNode = GetNodeByID(TargetNodeID);
 		}
 
 		if (bBreakAllConnectionsDisabled)
 			ImGui::EndDisabled();
+
+		// If it was deleted after breaking all connections, we should not continue.
+		if (TargetNode == nullptr)
+			return;
 
 		bool bConvertDisabled = TargetNode->GetType() == "SubAreaInputNode" || TargetNode->GetType() == "SubAreaOutputNode";
 		if (bConvertDisabled)
