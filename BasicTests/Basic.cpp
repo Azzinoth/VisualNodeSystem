@@ -1463,37 +1463,69 @@ TEST(Basic, Node_FromJson_OnConnectedNode_RemovesItsConnections)
 	NODE_SYSTEM.Clear();
 }
 
-// JSON that can not be loaded resets the node to its default state, the node stays in its area.
-TEST(Basic, Node_FromJson_InvalidJson_OnConnectedNode_RemovesItsConnectionsAndKeepsParentArea)
+TEST(Basic, Node_FromJson_InvalidJson_OnConnectedNode_LeavesNodeUntouched)
 {
 	NODE_SYSTEM.Clear();
 
 	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
 	ASSERT_NE(Area, nullptr);
 
-	Node* OutNode = new Node();
-	ASSERT_TRUE(OutNode->AddSocket(new NodeSocket(OutNode, "INT", "out", NodeSocket::SocketFlow::Output)));
-	ASSERT_TRUE(Area->AddNode(OutNode));
+	IntegerLiteralNode* LiteralNode = TEST_TOOLS.CreateIntegerLiteralNode(3);
+	ASSERT_TRUE(Area->AddNode(LiteralNode));
 
-	Node* InNode = new Node();
-	ASSERT_TRUE(InNode->AddSocket(new NodeSocket(InNode, "INT", "in", NodeSocket::SocketFlow::Input)));
-	ASSERT_TRUE(Area->AddNode(InNode));
+	IntegerVariableNode* VariableNode = TEST_TOOLS.CreateIntegerVariableNode(5);
+	VariableNode->SetName("My variable");
+	ASSERT_TRUE(Area->AddNode(VariableNode));
 
-	ASSERT_TRUE(Area->TryToConnect(OutNode, 0, InNode, 0));
-	const FEUUID InNodeID = InNode->GetID();
+	ASSERT_TRUE(Area->TryToConnect(LiteralNode, 0, VariableNode, 1));
+	const FEUUID VariableNodeID = VariableNode->GetID();
+	const size_t InputSocketCount = VariableNode->GetInputSocketCount();
+	const size_t OutputSocketCount = VariableNode->GetOutputSocketCount();
 
-	EXPECT_FALSE(InNode->FromJson(Json::Value(5)));
+	// Second JSON fails only at its last socket.
+	Json::Value JsonWithBrokenSocket = VariableNode->ToJson();
+	JsonWithBrokenSocket["Output"][std::to_string(OutputSocketCount - 1)]["AllowedTypes"] = "text";
 
-	EXPECT_EQ(InNode->GetParentArea(), Area);
-	EXPECT_EQ(InNode->GetID(), InNodeID);
-	EXPECT_EQ(InNode->GetInputSocketCount(), 0);
+	EXPECT_FALSE(VariableNode->FromJson(Json::Value(5)));
+	EXPECT_FALSE(VariableNode->FromJson(JsonWithBrokenSocket));
+
+	EXPECT_EQ(VariableNode->GetParentArea(), Area);
+	EXPECT_EQ(VariableNode->GetID(), VariableNodeID);
+	EXPECT_EQ(VariableNode->GetType(), "IntegerVariableNode");
+	EXPECT_EQ(VariableNode->GetName(), "My variable");
+	EXPECT_EQ(VariableNode->GetInputSocketCount(), InputSocketCount);
+	EXPECT_EQ(VariableNode->GetOutputSocketCount(), OutputSocketCount);
 	EXPECT_EQ(Area->GetNodeCount(), 2);
-	EXPECT_EQ(Area->GetConnectionCount(), 0);
-	EXPECT_EQ(OutNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->GetConnectedSockets().size(), 0);
+	EXPECT_EQ(Area->GetConnectionCount(), 1);
 
-	EXPECT_FALSE(Area->ToJson().empty());
-	EXPECT_TRUE(Area->Delete(InNode));
-	EXPECT_EQ(Area->GetNodeCount(), 1);
+	NODE_SYSTEM.Clear();
+}
+
+TEST(Basic, Node_FromJson_DataOfAnotherNodeType_IsRefused)
+{
+	NODE_SYSTEM.Clear();
+
+	IntegerLiteralNode* LiteralNode = TEST_TOOLS.CreateIntegerLiteralNode(3);
+	const Json::Value LiteralNodeJson = LiteralNode->ToJson();
+	delete LiteralNode;
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	Node* PlainNode = new Node();
+	PlainNode->SetName("Plain node");
+	ASSERT_TRUE(Area->AddNode(PlainNode));
+
+	EXPECT_FALSE(PlainNode->FromJson(LiteralNodeJson));
+	EXPECT_EQ(PlainNode->GetType(), "VisualNode");
+	EXPECT_EQ(PlainNode->GetName(), "Plain node");
+	EXPECT_EQ(PlainNode->GetOutputSocketCount(), 0);
+
+	// Data of its own type is still loaded.
+	Json::Value PlainNodeJson = PlainNode->ToJson();
+	PlainNodeJson["Name"] = "Renamed plain node";
+	EXPECT_TRUE(PlainNode->FromJson(PlainNodeJson));
+	EXPECT_EQ(PlainNode->GetName(), "Renamed plain node");
 
 	NODE_SYSTEM.Clear();
 }

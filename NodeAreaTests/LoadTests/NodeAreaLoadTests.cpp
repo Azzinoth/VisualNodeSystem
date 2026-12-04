@@ -2081,3 +2081,54 @@ TEST(NodeAreaLoadTest, LoadFromJson_DataWithAnotherIDIntoLinkedArea_FailsAndKeep
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(NodeAreaLoadTest, LoadFromJson_ConnectionProcessedAgain_KeepsSavedOrder)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	BaseArithmeticOperatorNode* FirstOperator = TEST_TOOLS.CreateBaseArithmeticOperatorNode(ArithmeticOperationType::ADD);
+	BaseArithmeticOperatorNode* SecondOperator = TEST_TOOLS.CreateBaseArithmeticOperatorNode(ArithmeticOperationType::ADD);
+	IntegerLiteralNode* OldLiteral = TEST_TOOLS.CreateIntegerLiteralNode(5);
+	IntegerLiteralNode* NewLiteral = TEST_TOOLS.CreateIntegerLiteralNode(7);
+	IntegerLiteralNode* TenLiteral = TEST_TOOLS.CreateIntegerLiteralNode(10);
+	IntegerLiteralNode* HundredLiteral = TEST_TOOLS.CreateIntegerLiteralNode(100);
+	ASSERT_TRUE(Area->AddNode(FirstOperator));
+	ASSERT_TRUE(Area->AddNode(SecondOperator));
+	ASSERT_TRUE(Area->AddNode(OldLiteral));
+	ASSERT_TRUE(Area->AddNode(NewLiteral));
+	ASSERT_TRUE(Area->AddNode(TenLiteral));
+	ASSERT_TRUE(Area->AddNode(HundredLiteral));
+
+	ASSERT_TRUE(Area->TryToConnect(OldLiteral, 0, FirstOperator, 1));
+	ASSERT_TRUE(Area->TryToConnect(TenLiteral, 0, SecondOperator, 2));
+	// Input A of the second operator has two connections, the first operator is the first of them.
+	ASSERT_TRUE(Area->TryToConnect(FirstOperator, 1, SecondOperator, 1));
+	ASSERT_TRUE(Area->TryToConnect(HundredLiteral, 0, SecondOperator, 1));
+
+	// Input of the first operator is replaced, so its connection is saved after the connection that depends on it.
+	ASSERT_TRUE(Area->TryToDisconnect(OldLiteral, 0, FirstOperator, 1));
+	ASSERT_TRUE(Area->TryToConnect(NewLiteral, 0, FirstOperator, 1));
+
+	const FEUUID FirstOperatorID = FirstOperator->GetID();
+	const FEUUID SecondOperatorID = SecondOperator->GetID();
+	const FEUUID HundredLiteralID = HundredLiteral->GetID();
+	const std::string SavedArea = Area->ToJson();
+
+	ASSERT_TRUE(Area->LoadFromJson(SavedArea));
+	ASSERT_EQ(Area->GetConnectionCount(), 4);
+
+	Node* LoadedSecondOperator = Area->GetNodeByID(SecondOperatorID);
+	ASSERT_NE(LoadedSecondOperator, nullptr);
+	const std::vector<NodeSocket*> ConnectedSockets = LoadedSecondOperator->GetSocketByIndex(1, NodeSocket::SocketFlow::Input)->GetConnectedSockets();
+	ASSERT_EQ(ConnectedSockets.size(), 2);
+	EXPECT_EQ(ConnectedSockets[0]->GetParent()->GetID(), FirstOperatorID);
+	EXPECT_EQ(ConnectedSockets[1]->GetParent()->GetID(), HundredLiteralID);
+
+	// The area is saved with the same order of connections again.
+	EXPECT_EQ(Area->ToJson(), SavedArea);
+
+	NODE_SYSTEM.Clear();
+}
