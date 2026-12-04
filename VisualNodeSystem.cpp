@@ -1394,6 +1394,12 @@ std::string NodeSystem::ToJson() const
 		NodeAreasJson[ToString(Areas[i]->GetID())] = Areas[i]->ToJson();
 	Root["NodeAreas"] = std::move(NodeAreasJson);
 
+	// Areas are saved under their IDs, a JSON object does not keep the order of its keys, so the order is saved explicitly.
+	Json::Value NodeAreaOrderJson(Json::arrayValue);
+	for (size_t i = 0; i < Areas.size(); i++)
+		NodeAreaOrderJson.append(ToString(Areas[i]->GetID()));
+	Root["NodeAreaOrder"] = std::move(NodeAreaOrderJson);
+
 	Json::StreamWriterBuilder Builder;
 	// Tweak the builder settings for a more compact JSON output.
 	Builder.settings_["indentation"] = "";
@@ -1418,8 +1424,6 @@ bool NodeSystem::SaveToFile(const std::string& FilePath) const
 
 bool NodeSystem::LoadFromJson(const std::string& JsonText)
 {
-	Clear();
-
 	if (JsonText.find("{") == std::string::npos || JsonText.find("}") == std::string::npos || JsonText.find(":") == std::string::npos)
 		return false;
 
@@ -1442,6 +1446,8 @@ bool NodeSystem::LoadFromJson(const std::string& JsonText)
 
 	if (!Root["SocketTypeToColorAssociations"].isNull() && !Root["SocketTypeToColorAssociations"].isObject())
 		return false;
+
+	Clear();
 
 	// Socket type to color associations.
 	std::vector<Json::String> SocketTypeToColorAssociationList = Root["SocketTypeToColorAssociations"].getMemberNames();
@@ -1504,7 +1510,32 @@ bool NodeSystem::LoadFromJson(const std::string& JsonText)
 	}
 
 	// FE_TO_DO: Should we notify user or leave dangling nodes in case user willing to fix them manually after loading?
-	
+
+	// Files saved by earlier versions(before v0.4.1) have no order list, their areas stay sorted by ID.
+	if (Root.isMember("NodeAreaOrder") && Root["NodeAreaOrder"].isArray())
+	{
+		std::vector<NodeArea*> OrderedAreas;
+		const Json::Value& NodeAreaOrder = Root["NodeAreaOrder"];
+		for (unsigned int i = 0; i < NodeAreaOrder.size(); i++)
+		{
+			if (!NodeAreaOrder[i].isString())
+				continue;
+
+			NodeArea* Area = GetNodeAreaByID(FromStringLegacyCompatible(NodeAreaOrder[i].asString()));
+			if (Area != nullptr && std::find(OrderedAreas.begin(), OrderedAreas.end(), Area) == OrderedAreas.end())
+				OrderedAreas.push_back(Area);
+		}
+
+		// Areas that are not in the list go after the listed ones.
+		for (size_t i = 0; i < Areas.size(); i++)
+		{
+			if (std::find(OrderedAreas.begin(), OrderedAreas.end(), Areas[i]) == OrderedAreas.end())
+				OrderedAreas.push_back(Areas[i]);
+		}
+
+		Areas = OrderedAreas;
+	}
+
 	return true;
 }
 

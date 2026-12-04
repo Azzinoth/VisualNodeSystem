@@ -1304,6 +1304,29 @@ bool NodeArea::IsRerouteNodeValid(const RerouteNode* RerouteNode)
 	return true;
 }
 
+bool NodeArea::IsRerouteChainValid(const Connection* Connection)
+{
+	if (Connection == nullptr)
+		return false;
+
+	const std::vector<RerouteNode*>& RerouteNodes = Connection->RerouteNodes;
+	for (size_t i = 0; i < RerouteNodes.size(); i++)
+	{
+		if (!IsRerouteNodeValid(RerouteNodes[i]))
+			return false;
+
+		// The first reroute node begins at the out socket, every other one at the reroute node before it.
+		if (i == 0 ? RerouteNodes[i]->BeginSocket != Connection->Out : RerouteNodes[i]->BeginReroute != RerouteNodes[i - 1])
+			return false;
+
+		// The last reroute node ends at the in socket, every other one at the reroute node after it.
+		if (i + 1 == RerouteNodes.size() ? RerouteNodes[i]->EndSocket != Connection->In : RerouteNodes[i]->EndReroute != RerouteNodes[i + 1])
+			return false;
+	}
+
+	return true;
+}
+
 bool NodeArea::DeleteByID(const FEUUID& ID)
 {
 	Node* FoundNode = GetNodeByID(ID);

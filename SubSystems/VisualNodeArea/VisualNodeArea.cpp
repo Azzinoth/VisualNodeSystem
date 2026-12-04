@@ -407,13 +407,60 @@ bool NodeArea::IsSavedDataMatchingMirrorPartners(const Json::Value& Root) const
 	return true;
 }
 
+static bool IsNodeInSavedData(const Json::Value& SavedNodes, const Node* ExistingNode)
+{
+	if (ExistingNode == nullptr)
+		return true;
+
+	const std::vector<Json::String> NodeKeys = SavedNodes.getMemberNames();
+	for (size_t i = 0; i < NodeKeys.size(); i++)
+	{
+		const Json::Value& SavedNode = SavedNodes[NodeKeys[i]];
+		if (!SavedNode.isObject() || !SavedNode["NodeType"].isString() || !SavedNode["ID"].isString())
+			continue;
+
+		if (SavedNode["NodeType"].asString() == ExistingNode->GetType() && FromStringLegacyCompatible(SavedNode["ID"].asString()) == ExistingNode->GetID())
+			return true;
+	}
+
+	return false;
+}
+
 bool NodeArea::ShouldProceedWithLoading(const Json::Value& Root) const
 {
-	if (Root.isObject() && Root.isMember("ID") && Root["ID"].isString())
+	if (!Root.isObject() || !Root.isMember("Nodes"))
+		return false;
+
+	// Default builds of earlier versions(before v0.4.1) saved an area without nodes as "Nodes":null.
+	if (!Root["Nodes"].isNull() && !Root["Nodes"].isObject())
+		return false;
+
+	if (!Root["Connections"].isNull() && !Root["Connections"].isObject())
+		return false;
+
+	if (!Root["GroupComments"].isNull() && !Root["GroupComments"].isObject())
+		return false;
+
+	if (Root.isMember("ID") && Root["ID"].isString())
 	{
 		const FEUUID LoadedID = FromStringLegacyCompatible(Root["ID"].asCString());
 		const NodeArea* AreaWithSameID = NODE_SYSTEM.GetNodeAreaByID(LoadedID);
 		if (AreaWithSameID != nullptr && AreaWithSameID != this)
+			return false;
+
+		// A SubAreaNode that owns this area and link records of a linked area refer to the area by its ID.
+		// Loading data with a different ID would break the ownership or the link, so we refuse to load it.
+		const bool bReferredByID = NODE_SYSTEM.FindOwnerSubAreaNode(ID) != nullptr || !NODE_SYSTEM.GetLinkDataByAreaID(ID).empty();
+		if (bReferredByID && !IsNull(LoadedID) && LoadedID != ID)
+			return false;
+	}
+
+	// If the loaded data does not contain the input and output nodes of the SubAreaNode that owns this area,
+	// that SubAreaNode would be left dangling, so we refuse to load it.
+	const SubAreaNode* OwnerSubAreaNode = NODE_SYSTEM.FindOwnerSubAreaNode(ID);
+	if (OwnerSubAreaNode != nullptr)
+	{
+		if (!IsNodeInSavedData(Root["Nodes"], OwnerSubAreaNode->GetSubAreaInputNode()) || !IsNodeInSavedData(Root["Nodes"], OwnerSubAreaNode->GetSubAreaOutputNode()))
 			return false;
 	}
 
@@ -433,34 +480,21 @@ bool NodeArea::LoadFromJson(const std::string& JsonText)
 		bParsed = Reader->parse(JsonText.c_str(), JsonText.c_str() + JsonText.size(), &Root, &Error);
 	}
 
-	if (bParsed && !ShouldProceedWithLoading(Root))
+	if (!bParsed || !ShouldProceedWithLoading(Root))
 		return false;
 
 	// Loading deletes link nodes of this area, their partners in linked areas are kept to be linked again after the load.
 	const FEUUID AreaIDBeforeLoad = ID;
 	const std::vector<NodeSystem::NodeAreaLinkRecord> LinkRecords = NODE_SYSTEM.ExtractLinkRecordsOfArea(AreaIDBeforeLoad);
-	const bool bResult = LoadFromJsonInternal(Root, bParsed);
+	LoadFromJsonInternal(Root);
 	NODE_SYSTEM.RestoreLinksOfReloadedArea(this, AreaIDBeforeLoad, LinkRecords);
 
-	return bResult;
+	return true;
 }
 
-bool NodeArea::LoadFromJsonInternal(Json::Value& Root, const bool bParsed)
+void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 {
 	Clear();
-
-	if (!bParsed)
-		return false;
-
-	if (!Root.isObject())
-		return false;
-
-	if (!Root.isMember("Nodes"))
-		return false;
-
-	// Default builds of earlier versions(before v0.4.1) saved an area without nodes as "Nodes":null.
-	if (!Root["Nodes"].isNull() && !Root["Nodes"].isObject())
-		return false;
 
 	if (Root.isMember("ID") && Root["ID"].isString())
 	{
@@ -531,9 +565,6 @@ bool NodeArea::LoadFromJsonInternal(Json::Value& Root, const bool bParsed)
 
 	if (Root.isMember("Connections") && !Root["Connections"].isNull())
 	{
-		if (!Root["Connections"].isObject())
-			return false;
-
 		std::vector<Json::String> ConnectionsList = Root["Connections"].getMemberNames();
 		SortKeysInSavedOrder(ConnectionsList);
 		std::vector<Json::String> ValidConnectionKeys;
@@ -607,9 +638,6 @@ bool NodeArea::LoadFromJsonInternal(Json::Value& Root, const bool bParsed)
 
 	if (Root.isMember("GroupComments") && !Root["GroupComments"].isNull())
 	{
-		if (!Root["GroupComments"].isObject())
-			return false;
-
 		std::vector<Json::String> GroupCommentsList = Root["GroupComments"].getMemberNames();
 		SortKeysInSavedOrder(GroupCommentsList);
 		for (size_t i = 0; i < GroupCommentsList.size(); i++)
@@ -639,8 +667,6 @@ bool NodeArea::LoadFromJsonInternal(Json::Value& Root, const bool bParsed)
 			SetRenderOffset(ImVec2(Offset["X"].asFloat(), Offset["Y"].asFloat()));
 		}
 	}
-
-	return true;
 }
 
 bool NodeArea::WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData, std::unordered_map<FEUUID, Node*>& LoadedNodes)
@@ -757,18 +783,14 @@ bool NodeArea::WorkOnLoadedConnection(Json::Value& Root, const Json::Value& Conn
 		}
 	}
 
-	for (size_t i = 0; i < NewConnection->RerouteNodes.size(); i++)
+	// If any of the reroute nodes are invalid, or they do not form a chain in the order they are stored in, we need to delete all of them.
+	if (!IsRerouteChainValid(NewConnection))
 	{
-		// If any of the reroute nodes are invalid, we need to delete all of them.
-		if (!IsRerouteNodeValid(NewConnection->RerouteNodes[i]))
+		for (size_t j = 0; j < NewConnection->RerouteNodes.size(); j++)
 		{
-			for (size_t j = 0; j < NewConnection->RerouteNodes.size(); j++)
-			{
-				delete NewConnection->RerouteNodes[j];
-				NewConnection->RerouteNodes.erase(NewConnection->RerouteNodes.begin() + j, NewConnection->RerouteNodes.begin() + j + 1);
-				j--;
-			}
-			break;
+			delete NewConnection->RerouteNodes[j];
+			NewConnection->RerouteNodes.erase(NewConnection->RerouteNodes.begin() + j, NewConnection->RerouteNodes.begin() + j + 1);
+			j--;
 		}
 	}
 

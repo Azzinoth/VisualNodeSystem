@@ -466,6 +466,7 @@ namespace VisNodeSys
 		std::vector<ConnectionSegment> GetConnectionSegments(const Connection* Connection) const;
 		RerouteNode* AddRerouteNode(Connection* Connection, size_t SegmentToDivide, ImVec2 Position);
 		bool IsRerouteNodeValid(const RerouteNode* RerouteNode);
+		bool IsRerouteChainValid(const Connection* Connection);
 		bool IsMouseOverConnection(Connection* Connection, const int Steps, const float MaxDistance, ImVec2* CollisionPoint = nullptr);
 		bool IsMouseOverSegment(ImVec2 Begin, ImVec2 End, const int Steps, const float MaxDistance, ImVec2* CollisionPoint = nullptr);
 		bool IsPointInRegion(const ImVec2& Point, const ImVec2& RegionMin, const ImVec2& RegionMax);
@@ -515,7 +516,7 @@ namespace VisNodeSys
 		std::pair<int, int> FindOutOfOrderConnectionPair(Json::Value& Root, std::vector<Json::String>& ConnectionList, std::unordered_map<FEUUID, Node*>& LoadedNodes);
 		// Checks that refuse a load before anything in the area is changed.
 		bool ShouldProceedWithLoading(const Json::Value& Root) const;
-		bool LoadFromJsonInternal(Json::Value& Root, bool bParsed);
+		void LoadFromJsonInternal(Json::Value& Root);
 		// Sockets of link nodes and of sub area boundary nodes mirror sockets of nodes that are not reloaded with this area.
 		bool IsSavedDataMatchingMirrorPartners(const Json::Value& Root) const;
 		bool WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData, std::unordered_map<FEUUID, Node*>& LoadedNodes);
