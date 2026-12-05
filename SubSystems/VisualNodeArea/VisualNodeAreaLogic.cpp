@@ -541,6 +541,11 @@ void NodeArea::PropagateUpdateToConnectedNodes(const Node* CallerNode) const
 	if (CallerNode == nullptr)
 		return;
 
+	if (!NODE_SYSTEM.BeginExecutionEvent())
+		return;
+
+	NodeSystem::ExecutionEventScope EventScope;
+
 	for (size_t i = 0; i < CallerNode->Input.size(); i++)
 	{
 		auto Connections = GetAllConnections(CallerNode->Input[i]);

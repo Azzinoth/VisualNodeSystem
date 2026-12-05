@@ -44,9 +44,12 @@ private:
 			case ArithmeticOperationType::MULTIPLY:
 				return A * B;
 			case ArithmeticOperationType::DIVIDE:
-				if (B == T(0))
-					return A;
-				return A / B;
+			{
+				T Result = A;
+				for (glm::length_t i = 0; i < Result.length(); i++)
+					Result[i] = (B[i] == 0.0f) ? A[i] : A[i] / B[i];
+				return Result;
+			}
 			case ArithmeticOperationType::MODULUS:
 			{
 				T Result = A;
@@ -59,17 +62,28 @@ private:
 		}
 	}
 
+	static int SaturateToInt(const long long Value)
+	{
+		if (Value > INT_MAX)
+			return INT_MAX;
+
+		if (Value < INT_MIN)
+			return INT_MIN;
+
+		return static_cast<int>(Value);
+	}
+
 	// Overload for integer type.
 	int PerformOperation(const int& A, const int& B)
 	{
 		switch (OperatorType)
 		{
 		case ArithmeticOperationType::ADD:
-			return A + B;
+			return SaturateToInt(static_cast<long long>(A) + B);
 		case ArithmeticOperationType::SUBTRACT:
-			return A - B;
+			return SaturateToInt(static_cast<long long>(A) - B);
 		case ArithmeticOperationType::MULTIPLY:
-			return A * B;
+			return SaturateToInt(static_cast<long long>(A) * B);
 		case ArithmeticOperationType::DIVIDE:
 		{
 			if (B == 0)

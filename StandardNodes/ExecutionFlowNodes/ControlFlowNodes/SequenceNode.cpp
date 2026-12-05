@@ -26,34 +26,11 @@ SequenceNode::SequenceNode() : BaseExecutionFlowNode()
 SequenceNode::SequenceNode(const SequenceNode& Other) : BaseExecutionFlowNode(Other)
 {
 	SetStyle(DEFAULT);
-	OutputCount = Other.OutputCount;
 }
 
 void SequenceNode::AddSequenceOutput()
 {
 	AddSocket(new NodeSocket(this, "EXECUTE", "Then " + std::to_string(Output.size()), NodeSocket::SocketFlow::Output));
-	OutputCount++;
-}
-
-Json::Value SequenceNode::ToJson()
-{
-	Json::Value Result = Node::ToJson();
-	Result["OutputCount"] = OutputCount;
-	return Result;
-}
-
-bool SequenceNode::FromJson(const Json::Value& Json)
-{
-	bool bResult = Node::FromJson(Json);
-
-	if (!bResult)
-		return false;
-
-	if (!Json.isMember("OutputCount") || !Json["OutputCount"].isInt())
-		return false;
-
-	OutputCount = Json["OutputCount"].asInt();
-	return true;
 }
 
 void SequenceNode::Draw()
@@ -75,7 +52,7 @@ void SequenceNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocke
 
 	if (EventType == EXECUTE)
 	{
-		for (size_t i = 0; i < OutputCount && i < Output.size(); i++)
+		for (size_t i = 0; i < Output.size(); i++)
 		{
 			if (Output[i]->GetConnectedSockets().size() > 0)
 				ParentArea->TriggerSocketEvent(Output[i], Output[i]->GetConnectedSockets()[0], EXECUTE);
