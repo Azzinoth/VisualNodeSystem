@@ -953,6 +953,128 @@ TEST(ExecutionFlowNodesTests, IntegerModulus_IntMinByNegativeOne_ReturnsZeroWith
 	NODE_SYSTEM.Clear();
 }
 
+// Same rule as for INT_MIN / -1 and for power: a result that does not fit an int is saturated.
+TEST(ExecutionFlowNodesTests, IntegerAddSubtractMultiply_ResultOutOfIntRange_Saturates)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	auto Calculate = [LocalNodeArea](BaseArithmeticOperatorNode* OperatorNode, const int A, const int B, int& Result) -> bool {
+		IntegerLiteralNode* IntegerA = new IntegerLiteralNode();
+		IntegerA->SetData(A);
+		IntegerLiteralNode* IntegerB = new IntegerLiteralNode();
+		IntegerB->SetData(B);
+		if (!LocalNodeArea->AddNode(IntegerA) || !LocalNodeArea->AddNode(IntegerB) || !LocalNodeArea->AddNode(OperatorNode))
+			return false;
+
+		if (!LocalNodeArea->TryToConnect(IntegerA, 0, OperatorNode, 1) || !LocalNodeArea->TryToConnect(IntegerB, 0, OperatorNode, 2))
+			return false;
+
+		if (!LocalNodeArea->SetExecutionEntryNode(OperatorNode) || !LocalNodeArea->ExecuteNodeNetwork())
+			return false;
+
+		NodeSocket* ResultSocket = OperatorNode->GetSocketByIndex(1, NodeSocket::SocketFlow::Output);
+		if (ResultSocket == nullptr || ResultSocket->GetData() == nullptr)
+			return false;
+
+		Result = *reinterpret_cast<int*>(ResultSocket->GetData());
+		return true;
+	};
+
+	int Result = 0;
+
+	// Out of the range at the upper and at the lower end.
+	ASSERT_TRUE(Calculate(new ArithmeticAddNode(), INT_MAX, 1, Result));
+	EXPECT_EQ(Result, INT_MAX);
+	ASSERT_TRUE(Calculate(new ArithmeticAddNode(), INT_MIN, -1, Result));
+	EXPECT_EQ(Result, INT_MIN);
+	ASSERT_TRUE(Calculate(new ArithmeticSubtractNode(), INT_MIN, 1, Result));
+	EXPECT_EQ(Result, INT_MIN);
+	ASSERT_TRUE(Calculate(new ArithmeticSubtractNode(), INT_MAX, -1, Result));
+	EXPECT_EQ(Result, INT_MAX);
+	ASSERT_TRUE(Calculate(new ArithmeticMultiplyNode(), INT_MAX, 2, Result));
+	EXPECT_EQ(Result, INT_MAX);
+	ASSERT_TRUE(Calculate(new ArithmeticMultiplyNode(), INT_MAX, -2, Result));
+	EXPECT_EQ(Result, INT_MIN);
+
+	// Results that fit an int are not changed, also exactly at the limits.
+	ASSERT_TRUE(Calculate(new ArithmeticAddNode(), INT_MAX - 1, 1, Result));
+	EXPECT_EQ(Result, INT_MAX);
+	ASSERT_TRUE(Calculate(new ArithmeticSubtractNode(), INT_MIN + 1, 1, Result));
+	EXPECT_EQ(Result, INT_MIN);
+	ASSERT_TRUE(Calculate(new ArithmeticSubtractNode(), -5, 3, Result));
+	EXPECT_EQ(Result, -8);
+	ASSERT_TRUE(Calculate(new ArithmeticMultiplyNode(), -6, 7, Result));
+	EXPECT_EQ(Result, -42);
+
+	NODE_SYSTEM.Clear();
+}
+
+// A zero component of the divisor keeps the component of A, as a zero divisor does for int and float.
+TEST(ExecutionFlowNodesTests, VectorDivide_ZeroComponentInDivisor_KeepsComponentOfDividend)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	auto Calculate = [LocalNodeArea](Node* NodeA, Node* NodeB) -> void* {
+		ArithmeticDivideNode* DivideNode = new ArithmeticDivideNode();
+		if (!LocalNodeArea->AddNode(NodeA) || !LocalNodeArea->AddNode(NodeB) || !LocalNodeArea->AddNode(DivideNode))
+			return nullptr;
+
+		if (!LocalNodeArea->TryToConnect(NodeA, 0, DivideNode, 1) || !LocalNodeArea->TryToConnect(NodeB, 0, DivideNode, 2))
+			return nullptr;
+
+		if (!LocalNodeArea->SetExecutionEntryNode(DivideNode) || !LocalNodeArea->ExecuteNodeNetwork())
+			return nullptr;
+
+		NodeSocket* ResultSocket = DivideNode->GetSocketByIndex(1, NodeSocket::SocketFlow::Output);
+		return ResultSocket != nullptr ? ResultSocket->GetData() : nullptr;
+	};
+
+	Vec2LiteralNode* Vec2A = new Vec2LiteralNode();
+	Vec2A->SetData(glm::vec2(6.0f, 5.0f));
+	Vec2LiteralNode* Vec2B = new Vec2LiteralNode();
+	Vec2B->SetData(glm::vec2(2.0f, 0.0f));
+	void* Vec2Data = Calculate(Vec2A, Vec2B);
+	ASSERT_NE(Vec2Data, nullptr);
+	const glm::vec2 Vec2Result = *reinterpret_cast<glm::vec2*>(Vec2Data);
+	EXPECT_EQ(Vec2Result, glm::vec2(3.0f, 5.0f));
+
+	Vec3LiteralNode* Vec3A = new Vec3LiteralNode();
+	Vec3A->SetData(glm::vec3(8.0f, 7.0f, 9.0f));
+	Vec3LiteralNode* Vec3B = new Vec3LiteralNode();
+	Vec3B->SetData(glm::vec3(2.0f, 0.0f, 3.0f));
+	void* Vec3Data = Calculate(Vec3A, Vec3B);
+	ASSERT_NE(Vec3Data, nullptr);
+	const glm::vec3 Vec3Result = *reinterpret_cast<glm::vec3*>(Vec3Data);
+	EXPECT_EQ(Vec3Result, glm::vec3(4.0f, 7.0f, 3.0f));
+
+	// Zero divided by zero is not NaN either.
+	Vec4LiteralNode* Vec4A = new Vec4LiteralNode();
+	Vec4A->SetData(glm::vec4(0.0f, 8.0f, 9.0f, -4.0f));
+	Vec4LiteralNode* Vec4B = new Vec4LiteralNode();
+	Vec4B->SetData(glm::vec4(0.0f, 2.0f, -3.0f, 0.0f));
+	void* Vec4Data = Calculate(Vec4A, Vec4B);
+	ASSERT_NE(Vec4Data, nullptr);
+	const glm::vec4 Vec4Result = *reinterpret_cast<glm::vec4*>(Vec4Data);
+	EXPECT_EQ(Vec4Result, glm::vec4(0.0f, 4.0f, -3.0f, -4.0f));
+
+	// A divisor with all components zero keeps the whole vector, as before.
+	Vec2LiteralNode* Vec2C = new Vec2LiteralNode();
+	Vec2C->SetData(glm::vec2(6.0f, 5.0f));
+	Vec2LiteralNode* Vec2Zero = new Vec2LiteralNode();
+	Vec2Zero->SetData(glm::vec2(0.0f));
+	void* Vec2ZeroData = Calculate(Vec2C, Vec2Zero);
+	ASSERT_NE(Vec2ZeroData, nullptr);
+	EXPECT_EQ(*reinterpret_cast<glm::vec2*>(Vec2ZeroData), glm::vec2(6.0f, 5.0f));
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(ExecutionFlowNodesTests, ArithmeticChain_DownstreamOperatorInheritsUpstreamActiveType)
 {
 	NODE_SYSTEM.Clear();

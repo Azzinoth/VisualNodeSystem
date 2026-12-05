@@ -364,6 +364,63 @@ TEST(NodeAreaEventSystemTests, PropagateUpdate_NotifiesNeighborsNotCaller)
 	NODE_SYSTEM.Clear();
 }
 
+// Passes every UPDATE on to its neighbors with NodeArea::PropagateUpdateToConnectedNodes.
+class UpdateRelayingNode : public Node
+{
+public:
+	int UpdateCount = 0;
+
+	UpdateRelayingNode() : Node()
+	{
+		Type = "UpdateRelayingNode";
+		AddSocket(new NodeSocket(this, "T", "in", NodeSocket::SocketFlow::Input));
+		AddSocket(new NodeSocket(this, "T", "out", NodeSocket::SocketFlow::Output));
+	}
+
+protected:
+	void SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType) override
+	{
+		if (EventType != UPDATE)
+			return;
+
+		UpdateCount++;
+		ParentArea->PropagateUpdateToConnectedNodes(this);
+	}
+};
+
+// Two nodes that pass an UPDATE on to each other never stop by themselves, and every pass is a nested call.
+TEST(NodeAreaEventSystemTests, PropagateUpdate_NodesThatRelayUpdateToEachOther_IsStoppedBeforeStackOverflow)
+{
+	size_t TotalStackSize = 0;
+	size_t RemainingStackSize = 0;
+	if (!NODE_CORE.GetStackInformation(TotalStackSize, RemainingStackSize))
+		GTEST_SKIP() << "Stack size can not be measured on this platform.";
+
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	UpdateRelayingNode* FirstNode = new UpdateRelayingNode();
+	UpdateRelayingNode* SecondNode = new UpdateRelayingNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstNode));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondNode));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(FirstNode, 0, SecondNode, 0));
+
+	EXPECT_FALSE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	LocalNodeArea->PropagateUpdateToConnectedNodes(FirstNode);
+	EXPECT_TRUE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	EXPECT_GT(FirstNode->UpdateCount, 2);
+	EXPECT_GT(SecondNode->UpdateCount, 2);
+
+	// Without the connection the propagation ends by itself, and it is a new run that is not reported as stopped.
+	ASSERT_TRUE(LocalNodeArea->TryToDisconnect(FirstNode, 0, SecondNode, 0));
+	LocalNodeArea->PropagateUpdateToConnectedNodes(FirstNode);
+	EXPECT_FALSE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(NodeAreaEventSystemTests, Node_CanConnect_Functionality)
 {
 	NODE_SYSTEM.Clear();

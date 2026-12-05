@@ -1585,9 +1585,13 @@ glm::vec2 TestTools::GetResultFromArithmeticOperator(ArithmeticOperationType Typ
 	case ArithmeticOperationType::MULTIPLY:
 		return A * B;
 	case ArithmeticOperationType::DIVIDE:
-		if (B == glm::vec2(0.0f))
-			return A;
-		return A / B;
+	{
+		// A component with a zero divisor keeps its value.
+		glm::vec2 Result = A;
+		for (glm::length_t i = 0; i < Result.length(); i++)
+			Result[i] = (B[i] == 0.0f) ? A[i] : A[i] / B[i];
+		return Result;
+	}
 	case ArithmeticOperationType::MODULUS:
 		if (B == glm::vec2(0.0f))
 			return A;
