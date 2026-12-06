@@ -237,6 +237,40 @@ TEST(NodeAreaGeneralTests, AddRerouteNodeToConnection_WithNonExistentSocketIDs)
 	NODE_SYSTEM.Clear();
 }
 
+TEST(NodeAreaGeneralTests, AddRerouteNodeToConnection_SegmentOutOfRangeOnConnectionWithoutReroutes)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+
+	Node* NodeA = new Node();
+	NodeA->AddSocket(new NodeSocket(NodeA, "TYPE_A", "out", NodeSocket::SocketFlow::Output));
+	Area->AddNode(NodeA);
+
+	Node* NodeB = new Node();
+	NodeB->AddSocket(new NodeSocket(NodeB, "TYPE_A", "in", NodeSocket::SocketFlow::Input));
+	Area->AddNode(NodeB);
+	ASSERT_TRUE(Area->TryToConnect(NodeA, 0, NodeB, 0));
+	ASSERT_EQ(Area->GetConnectionSegments(NodeA, 0, NodeB, 0).size(), 1);
+
+	EXPECT_EQ(Area->AddRerouteNodeToConnection(NodeA, 0, NodeB, 0, 1, ImVec2(50.0f, 50.0f)), nullptr);
+	EXPECT_EQ(Area->GetConnectionSegments(NodeA, 0, NodeB, 0).size(), 1);
+
+	// Connect again, so the ID overload also gets a connection without reroute nodes.
+	ASSERT_TRUE(Area->TryToDisconnect(NodeA, 0, NodeB, 0));
+	ASSERT_TRUE(Area->TryToConnect(NodeA, 0, NodeB, 0));
+	ASSERT_EQ(Area->GetConnectionSegments(NodeA, 0, NodeB, 0).size(), 1);
+
+	const FEUUID OutSocketID = NodeA->GetSocketIDByIndex(0, NodeSocket::SocketFlow::Output);
+	const FEUUID InSocketID = NodeB->GetSocketIDByIndex(0, NodeSocket::SocketFlow::Input);
+	EXPECT_EQ(Area->AddRerouteNodeToConnection(NodeA, OutSocketID, NodeB, InSocketID, 1, ImVec2(50.0f, 50.0f)), nullptr);
+	EXPECT_EQ(Area->GetConnectionSegments(NodeA, 0, NodeB, 0).size(), 1);
+
+	EXPECT_NE(Area->AddRerouteNodeToConnection(NodeA, 0, NodeB, 0, 0, ImVec2(50.0f, 50.0f)), nullptr);
+	EXPECT_EQ(Area->GetConnectionSegments(NodeA, 0, NodeB, 0).size(), 2);
+
+	NODE_SYSTEM.Clear();
+}
 
 TEST(NodeAreaGeneralTests, IsConnected_WithReversedDirectionSocketIDs_ReturnsFalse)
 {

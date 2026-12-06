@@ -451,6 +451,41 @@ TEST(NodeSystemTests, CreateNodeArea_NodesSpanningMultipleAreas_RecreatesAllConn
 	NODE_SYSTEM.Clear();
 }
 
+TEST(NodeSystemTests, CreateNodeArea_NodeWithoutAreaFirst_RecreatesConnections)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	Node* NodeA = new Node();
+	NodeA->AddSocket(new NodeSocket(NodeA, "TYPE_A", "out", NodeSocket::SocketFlow::Output));
+	Node* NodeB = new Node();
+	NodeB->AddSocket(new NodeSocket(NodeB, "TYPE_A", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(SourceArea->AddNode(NodeA));
+	ASSERT_TRUE(SourceArea->AddNode(NodeB));
+	ASSERT_TRUE(SourceArea->TryToConnect(NodeA, 0, NodeB, 0));
+
+	Node* NodeWithoutArea = new Node();
+	ASSERT_EQ(NodeWithoutArea->GetParentArea(), nullptr);
+
+	NodeArea* NewArea = NODE_SYSTEM.CreateNodeArea({ NodeWithoutArea, NodeA, NodeB }, {});
+	ASSERT_NE(NewArea, nullptr);
+	EXPECT_EQ(NewArea->GetNodeCount(), 3);
+	EXPECT_EQ(NewArea->GetConnectionCount(), SourceArea->GetConnectionCount());
+
+	const std::string FilePath = "CreateNodeArea_NodeWithoutAreaFirst.json";
+	ASSERT_TRUE(SourceArea->SaveNodesToFile(FilePath, { NodeWithoutArea, NodeA, NodeB }));
+	NodeArea* LoadedArea = NODE_SYSTEM.CreateNodeArea();
+	const bool bLoaded = LoadedArea->LoadFromFile(FilePath);
+	std::remove(FilePath.c_str());
+	ASSERT_TRUE(bLoaded);
+	EXPECT_EQ(LoadedArea->GetNodeCount(), 3);
+	EXPECT_EQ(LoadedArea->GetConnectionCount(), SourceArea->GetConnectionCount());
+
+	// The area takes ownership, so Clear() frees the node.
+	ASSERT_TRUE(SourceArea->AddNode(NodeWithoutArea));
+	NODE_SYSTEM.Clear();
+}
+
 TEST(NodeSystemTests, CopyElementsTo_CopiesGroupComments_To_Target)
 {
 	NODE_SYSTEM.Clear();
