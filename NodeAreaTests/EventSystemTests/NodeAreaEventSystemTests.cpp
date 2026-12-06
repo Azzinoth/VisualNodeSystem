@@ -421,6 +421,138 @@ TEST(NodeAreaEventSystemTests, PropagateUpdate_NodesThatRelayUpdateToEachOther_I
 	NODE_SYSTEM.Clear();
 }
 
+// Deletes a node when it gets an UPDATE, itself unless the ID of another node is given.
+class UpdateDeletingNode : public Node
+{
+public:
+	FEUUID NodeToDeleteID;
+
+	UpdateDeletingNode() : Node()
+	{
+		Type = "UpdateDeletingNode";
+		AddSocket(new NodeSocket(this, "T", "in", NodeSocket::SocketFlow::Input));
+		AddSocket(new NodeSocket(this, "T", "in", NodeSocket::SocketFlow::Input));
+	}
+
+protected:
+	void SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType) override
+	{
+		if (EventType != UPDATE)
+			return;
+
+		NodeArea* Area = ParentArea;
+		Node* NodeToDelete = IsNull(NodeToDeleteID) ? this : Area->GetNodeByID(NodeToDeleteID);
+		if (NodeToDelete != nullptr)
+			Area->Delete(NodeToDelete);
+	}
+};
+
+TEST(NodeAreaEventSystemTests, PropagateUpdate_NodeDeletesItselfOnUpdate_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	EventCountingNode* CallerNode = new EventCountingNode();
+	CallerNode->AddSocket(new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(LocalNodeArea->AddNode(CallerNode));
+
+	// Two connections to the node that deletes itself, the first UPDATE removes both.
+	UpdateDeletingNode* DeletingNode = new UpdateDeletingNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(DeletingNode));
+	const FEUUID DeletingNodeID = DeletingNode->GetID();
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, DeletingNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, DeletingNode, 1));
+
+	EventCountingNode* PassiveNode = new EventCountingNode();
+	PassiveNode->AddSocket(new NodeSocket(PassiveNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(PassiveNode));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, PassiveNode, 0));
+
+	PassiveNode->ResetCounters();
+	LocalNodeArea->PropagateUpdateToConnectedNodes(CallerNode);
+
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(DeletingNodeID), nullptr);
+	EXPECT_EQ(PassiveNode->GetUpdateCount(), 1);
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, PropagateUpdate_NodeDeletesAnotherConsumerOnUpdate_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	EventCountingNode* CallerNode = new EventCountingNode();
+	CallerNode->AddSocket(new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(LocalNodeArea->AddNode(CallerNode));
+
+	UpdateDeletingNode* DeletingNode = new UpdateDeletingNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(DeletingNode));
+
+	EventCountingNode* DeletedNode = new EventCountingNode();
+	DeletedNode->AddSocket(new NodeSocket(DeletedNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(DeletedNode));
+	const FEUUID DeletedNodeID = DeletedNode->GetID();
+	DeletingNode->NodeToDeleteID = DeletedNodeID;
+
+	EventCountingNode* PassiveNode = new EventCountingNode();
+	PassiveNode->AddSocket(new NodeSocket(PassiveNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(PassiveNode));
+
+	// The first consumer deletes the second one before the second one is notified.
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, DeletingNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, DeletedNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, PassiveNode, 0));
+
+	PassiveNode->ResetCounters();
+	LocalNodeArea->PropagateUpdateToConnectedNodes(CallerNode);
+
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(DeletedNodeID), nullptr);
+	EXPECT_NE(LocalNodeArea->GetNodeByID(DeletingNode->GetID()), nullptr);
+	EXPECT_EQ(PassiveNode->GetUpdateCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, PropagateUpdate_NodeDeletesCallerOnUpdate_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	EventCountingNode* CallerNode = new EventCountingNode();
+	CallerNode->AddSocket(new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(LocalNodeArea->AddNode(CallerNode));
+	const FEUUID CallerNodeID = CallerNode->GetID();
+
+	UpdateDeletingNode* DeletingNode = new UpdateDeletingNode();
+	DeletingNode->NodeToDeleteID = CallerNodeID;
+	ASSERT_TRUE(LocalNodeArea->AddNode(DeletingNode));
+
+	EventCountingNode* PassiveNode = new EventCountingNode();
+	PassiveNode->AddSocket(new NodeSocket(PassiveNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(PassiveNode));
+
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, DeletingNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, PassiveNode, 0));
+
+	PassiveNode->ResetCounters();
+	LocalNodeArea->PropagateUpdateToConnectedNodes(CallerNode);
+
+	// The caller and its connections are gone, so the second consumer is not notified.
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(CallerNodeID), nullptr);
+	EXPECT_EQ(PassiveNode->GetUpdateCount(), 0);
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(NodeAreaEventSystemTests, Node_CanConnect_Functionality)
 {
 	NODE_SYSTEM.Clear();

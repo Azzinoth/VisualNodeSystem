@@ -523,6 +523,89 @@ TEST(GroupComment, UnSelectAll_ClearsAttachedElements)
 	NODE_SYSTEM.Clear();
 }
 
+TEST(GroupComment, SetPosition_SelectedNodeInside_MovesWithComment)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	GroupComment* Comment = new GroupComment();
+	Comment->SetSize(ImVec2(500, 500));
+	ASSERT_TRUE(LocalNodeArea->AddGroupComment(Comment));
+
+	Node* SelectedNode = new Node();
+	SelectedNode->SetPosition(ImVec2(50, 50));
+	SelectedNode->SetSize(ImVec2(50, 50));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SelectedNode));
+
+	Node* UnselectedNode = new Node();
+	UnselectedNode->SetPosition(ImVec2(200, 200));
+	UnselectedNode->SetSize(ImVec2(50, 50));
+	ASSERT_TRUE(LocalNodeArea->AddNode(UnselectedNode));
+
+	ASSERT_EQ(LocalNodeArea->GetNodesInGroupComment(Comment).size(), 2);
+	ASSERT_TRUE(LocalNodeArea->AddSelected(SelectedNode));
+
+	// A move from code moves every element inside the comment, also a selected one.
+	const ImVec2 Delta = ImVec2(100, 100);
+	Comment->SetPosition(Comment->GetPosition() + Delta);
+
+	EXPECT_EQ(UnselectedNode->GetPosition(), ImVec2(300, 300));
+	EXPECT_EQ(SelectedNode->GetPosition(), ImVec2(150, 150));
+	EXPECT_EQ(LocalNodeArea->GetNodesInGroupComment(Comment).size(), 2);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(GroupComment, SetPosition_SelectedRerouteNodeAndNestedCommentInside_MoveWithComment)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	GroupComment* OuterComment = new GroupComment();
+	OuterComment->SetSize(ImVec2(500, 500));
+	ASSERT_TRUE(LocalNodeArea->AddGroupComment(OuterComment));
+
+	GroupComment* InnerComment = new GroupComment();
+	InnerComment->SetPosition(ImVec2(300, 300));
+	InnerComment->SetSize(ImVec2(100, 100));
+	ASSERT_TRUE(LocalNodeArea->AddGroupComment(InnerComment));
+
+	Node* OutNode = new Node();
+	OutNode->AddSocket(new NodeSocket(OutNode, "TYPE_A", "out", NodeSocket::SocketFlow::Output));
+	OutNode->SetPosition(ImVec2(20, 20));
+	OutNode->SetSize(ImVec2(50, 50));
+	ASSERT_TRUE(LocalNodeArea->AddNode(OutNode));
+
+	Node* InNode = new Node();
+	InNode->AddSocket(new NodeSocket(InNode, "TYPE_A", "in", NodeSocket::SocketFlow::Input));
+	InNode->SetPosition(ImVec2(200, 20));
+	InNode->SetSize(ImVec2(50, 50));
+	ASSERT_TRUE(LocalNodeArea->AddNode(InNode));
+
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(OutNode, 0, InNode, 0));
+	RerouteNode* Reroute = LocalNodeArea->AddRerouteNodeToConnection(OutNode, 0, InNode, 0, 0, ImVec2(120, 120));
+	ASSERT_NE(Reroute, nullptr);
+
+	ASSERT_EQ(LocalNodeArea->GetRerouteNodesInGroupComment(OuterComment).size(), 1);
+	ASSERT_EQ(LocalNodeArea->GetGroupCommentsInGroupComment(OuterComment).size(), 1);
+	ASSERT_TRUE(LocalNodeArea->AddSelected(Reroute));
+	ASSERT_TRUE(LocalNodeArea->AddSelected(InnerComment));
+
+	const ImVec2 Delta = ImVec2(1000, 1000);
+	OuterComment->SetPosition(OuterComment->GetPosition() + Delta);
+
+	EXPECT_EQ(OutNode->GetPosition(), ImVec2(1020, 1020));
+	// RerouteNode has no public position getter, it has to be still inside the moved comment.
+	EXPECT_EQ(LocalNodeArea->GetRerouteNodesInGroupComment(OuterComment).size(), 1);
+	EXPECT_EQ(InnerComment->GetPosition(), ImVec2(1300, 1300));
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(GroupComment, MoveGroupComment_NullGroupComment_IsIgnored)
 {
 	NODE_SYSTEM.Clear();

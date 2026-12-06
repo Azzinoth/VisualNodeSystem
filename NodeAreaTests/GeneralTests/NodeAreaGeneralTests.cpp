@@ -420,6 +420,51 @@ TEST(NodeAreaGeneralTests, Delete_SelectedNode_IsRemovedFromSelection)
 	NODE_SYSTEM.Clear();
 }
 
+namespace
+{
+	// A node that asks its area to delete it, as a node can do from its own context menu.
+	class SelfDeletingNode : public Node
+	{
+	public:
+		SelfDeletingNode(const bool bCouldBeDestroyed) : Node()
+		{
+			bCouldBeDestroyedByUser = bCouldBeDestroyed;
+		}
+
+		void RequestDeletion()
+		{
+			bShouldBeDestroyed = true;
+		}
+	};
+}
+
+TEST(NodeAreaGeneralTests, Update_NodeThatCanNotBeDestroyed_DoesNotBlockOtherRequestedDeletions)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	// The node that refuses its deletion is first in the area.
+	SelfDeletingNode* PinnedNode = new SelfDeletingNode(false);
+	ASSERT_TRUE(Area->AddNode(PinnedNode));
+	SelfDeletingNode* DestroyableNode = new SelfDeletingNode(true);
+	ASSERT_TRUE(Area->AddNode(DestroyableNode));
+	const FEUUID PinnedNodeID = PinnedNode->GetID();
+	const FEUUID DestroyableNodeID = DestroyableNode->GetID();
+
+	PinnedNode->RequestDeletion();
+	DestroyableNode->RequestDeletion();
+	Area->Update();
+
+	EXPECT_EQ(Area->GetNodeByID(DestroyableNodeID), nullptr);
+	// A node that can not be destroyed by the user stays, also when it asks for its deletion.
+	EXPECT_NE(Area->GetNodeByID(PinnedNodeID), nullptr);
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(NodeAreaGeneralTests, AddSelected_Reject_InAppropriateGroupComment)
 {
 	NODE_SYSTEM.Clear();
