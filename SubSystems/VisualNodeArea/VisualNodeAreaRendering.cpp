@@ -911,7 +911,7 @@ void NodeArea::RenderGroupComment(GroupComment* GroupComment)
 	// Render the caption background.
 	CurrentDrawList->AddRectFilled(CaptionPosition, CaptionPosition + CaptionSize, CaptionBackgroundColor, 2.0f * Zoom);
 
-	if (!GroupComment->bLastFrameRenameEditWasVisible)
+	if (GroupComment->bIsRenamingActive && !GroupComment->bLastFrameRenameEditWasVisible)
 	{
 		ImGui::SetKeyboardFocusHere(0);
 		ImGui::SetFocusID(ImGui::GetID("##newCommentEditor"), GetCurrentWindowImpl());

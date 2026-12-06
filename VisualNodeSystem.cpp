@@ -527,20 +527,6 @@ void NodeSystem::ProcessConnections(const std::vector<NodeSocket*>& Sockets,
 		return TargetArea->GetSocketByID(Record->second.first, Record->second.second);
 	};
 
-	// Find the source area from the first valid source node.
-	NodeArea* SourceArea = nullptr;
-	for (size_t i = 0; i < SourceNodes.size(); i++)
-	{
-		if (SourceNodes[i] != nullptr)
-		{
-			SourceArea = SourceNodes[i]->GetParentArea();
-			break;
-		}
-	}
-
-	if (SourceArea == nullptr)
-		return;
-
 	for (size_t i = 0; i < Sockets.size(); i++)
 	{
 		NodeSocket* CurrentSocket = Sockets[i];

@@ -974,6 +974,9 @@ RerouteNode* NodeArea::AddRerouteNode(Connection* Connection, size_t SegmentToDi
 	if (Connection == nullptr)
 		return nullptr;
 
+	if (Connection->RerouteNodes.empty() && SegmentToDivide != 0)
+		return nullptr;
+
 	RerouteNode* NewReroute = new RerouteNode();
 	NewReroute->ID = GenerateID();
 	NewReroute->Parent = Connection;

@@ -174,6 +174,7 @@ void NodeArea::MouseInputUpdate()
 	// Should we connect two sockets ?
 	if (SocketLookingForConnection != nullptr &&
 		SocketHovered != nullptr &&
+		SocketHovered->GetFlowDirection() == NodeSocket::SocketFlow::Input &&
 		ImGui::GetIO().MouseReleased[0])
 	{
 		size_t OutSocketIndex = 0;
@@ -1639,7 +1640,10 @@ void NodeArea::GroupCommentDoubleMouseClick()
 				GroupComments[i]->bIsRenamingActive = false;
 
 			if (GroupCommentHovered->bCaptionHovered)
+			{
 				GroupCommentHovered->bIsRenamingActive = true;
+				GroupCommentHovered->bLastFrameRenameEditWasVisible = false;
+			}
 		}
 	}
 }
