@@ -838,6 +838,14 @@ TEST(Basic, NodeCopyConstructor_CopiesZeroSocketsCleanly)
 	NODE_SYSTEM.Clear();
 }
 
+TEST(Basic, NodeCopyAssignment_IsDeleted)
+{
+	// A generated assignment would copy the socket pointers, then both nodes would delete the same sockets.
+	static_assert(!std::is_copy_assignable_v<Node>, "Node must not be copy assignable");
+	static_assert(!std::is_move_assignable_v<Node>, "Node must not be move assignable");
+	static_assert(!std::is_copy_assignable_v<CustomNode>, "A node derived from Node must not be copy assignable");
+}
+
 TEST(Basic, DeleteSocket_OnOrphanNode)
 {
 	NODE_SYSTEM.Clear();

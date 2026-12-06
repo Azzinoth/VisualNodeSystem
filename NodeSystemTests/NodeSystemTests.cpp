@@ -820,3 +820,178 @@ TEST(NodeSystemTests, CopyPaste_PreservesConnectionOrderOnSocket)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(NodeSystemTests, CopyPaste_OperatorBeforeItsProducers_KeepsAllConnections)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	// The add node is in the area before the nodes that feed it, its result can be connected only after its inputs are.
+	ArithmeticAddNode* AddNode = new ArithmeticAddNode();
+	ASSERT_TRUE(SourceArea->AddNode(AddNode));
+	IntegerLiteralNode* FirstLiteral = TEST_TOOLS.CreateIntegerLiteralNode(5);
+	ASSERT_TRUE(SourceArea->AddNode(FirstLiteral));
+	IntegerLiteralNode* SecondLiteral = TEST_TOOLS.CreateIntegerLiteralNode(7);
+	ASSERT_TRUE(SourceArea->AddNode(SecondLiteral));
+	IntegerVariableNode* Variable = TEST_TOOLS.CreateIntegerVariableNode(-1);
+	Variable->SetName("Variable");
+	ASSERT_TRUE(SourceArea->AddNode(Variable));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(FirstLiteral, 0, AddNode, 1));
+	ASSERT_TRUE(SourceArea->TryToConnect(SecondLiteral, 0, AddNode, 2));
+	ASSERT_TRUE(SourceArea->TryToConnect(AddNode, 1, Variable, 1));
+	ASSERT_EQ(SourceArea->GetConnectionCount(), 3);
+
+	const std::vector<Node*> NodesToCopy = { AddNode, FirstLiteral, SecondLiteral, Variable };
+
+	NodeArea* PasteTargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(PasteTargetArea, nullptr);
+	TEST_TOOLS.SimulateCopyPasteNodes(NodesToCopy, PasteTargetArea);
+	EXPECT_EQ(PasteTargetArea->GetNodeCount(), 4);
+	EXPECT_EQ(PasteTargetArea->GetConnectionCount(), 3);
+
+	std::vector<Node*> PastedVariables = PasteTargetArea->GetNodesByName("Variable");
+	ASSERT_EQ(PastedVariables.size(), 1);
+	EXPECT_EQ(PastedVariables[0]->GetSocketByIndex(1, NodeSocket::SocketFlow::Input)->GetConnectedSockets().size(), 1);
+
+	// CopyElementsTo and CreateNodeArea(Nodes) use the same copy code.
+	NodeArea* CopyTargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(CopyTargetArea, nullptr);
+	NODE_SYSTEM.CopyElementsTo(SourceArea, CopyTargetArea);
+	EXPECT_EQ(CopyTargetArea->GetConnectionCount(), 3);
+
+	NodeArea* NewArea = NODE_SYSTEM.CreateNodeArea(NodesToCopy, {});
+	ASSERT_NE(NewArea, nullptr);
+	EXPECT_EQ(NewArea->GetConnectionCount(), 3);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeSystemTests, CopyPaste_PreservesConnectionOrderOnInputSocket)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	// The producer that is connected second is in the area before the one that is connected first.
+	Node* ConnectedSecond = new Node();
+	ConnectedSecond->SetName("ConnectedSecond");
+	ASSERT_TRUE(ConnectedSecond->AddSocket(new NodeSocket(ConnectedSecond, "TYPE_A", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(SourceArea->AddNode(ConnectedSecond));
+
+	Node* ConnectedFirst = new Node();
+	ConnectedFirst->SetName("ConnectedFirst");
+	ASSERT_TRUE(ConnectedFirst->AddSocket(new NodeSocket(ConnectedFirst, "TYPE_A", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(SourceArea->AddNode(ConnectedFirst));
+
+	Node* Consumer = new Node();
+	Consumer->SetName("Consumer");
+	ASSERT_TRUE(Consumer->AddSocket(new NodeSocket(Consumer, "TYPE_A", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(SourceArea->AddNode(Consumer));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(ConnectedFirst, 0, Consumer, 0));
+	ASSERT_TRUE(SourceArea->TryToConnect(ConnectedSecond, 0, Consumer, 0));
+
+	auto GetProducerNames = [](Node* ConsumerNode) {
+		std::vector<std::string> Names;
+		for (NodeSocket* ConnectedSocket : ConsumerNode->GetSocketByIndex(0, NodeSocket::SocketFlow::Input)->GetConnectedSockets())
+			Names.push_back(ConnectedSocket->GetParent()->GetName());
+
+		return Names;
+	};
+
+	const std::vector<std::string> OriginalOrder = GetProducerNames(Consumer);
+	ASSERT_EQ(OriginalOrder, (std::vector<std::string>{ "ConnectedFirst", "ConnectedSecond" }));
+
+	NodeArea* PasteTargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(PasteTargetArea, nullptr);
+	TEST_TOOLS.SimulateCopyPasteNodes({ ConnectedSecond, ConnectedFirst, Consumer }, PasteTargetArea);
+	std::vector<Node*> PastedConsumers = PasteTargetArea->GetNodesByName("Consumer");
+	ASSERT_EQ(PastedConsumers.size(), 1);
+	EXPECT_EQ(GetProducerNames(PastedConsumers[0]), OriginalOrder);
+
+	NodeArea* CopyTargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(CopyTargetArea, nullptr);
+	NODE_SYSTEM.CopyElementsTo(SourceArea, CopyTargetArea);
+	std::vector<Node*> CopiedConsumers = CopyTargetArea->GetNodesByName("Consumer");
+	ASSERT_EQ(CopiedConsumers.size(), 1);
+	EXPECT_EQ(GetProducerNames(CopiedConsumers[0]), OriginalOrder);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeSystemTests, CopyElementsTo_OperatorResultConnectedBeforeItsInputs_KeepsAllConnectionsInOrder)
+{
+	NODE_SYSTEM.Clear();
+
+	// Names of the nodes of each connection, in the order the area saves its connections.
+	auto GetSavedConnectionOrder = [](NodeArea* Area) {
+		Json::Value Root;
+		JSONCPP_STRING Error;
+		Json::CharReaderBuilder Builder;
+		const std::unique_ptr<Json::CharReader> Reader(Builder.newCharReader());
+		const std::string SavedArea = Area->ToJson();
+		Reader->parse(SavedArea.c_str(), SavedArea.c_str() + SavedArea.size(), &Root, &Error);
+
+		std::vector<std::string> Order;
+		for (size_t i = 0; i < Root["Connections"].size(); i++)
+		{
+			const Json::Value& ConnectionData = Root["Connections"][std::to_string(i)];
+			const Node* OutNode = Area->GetNodeByID(FromString(ConnectionData["Out"]["NodeID"].asString()));
+			const Node* InNode = Area->GetNodeByID(FromString(ConnectionData["In"]["NodeID"].asString()));
+			Order.push_back((OutNode != nullptr ? OutNode->GetName() : "?") + "->" + (InNode != nullptr ? InNode->GetName() : "?"));
+		}
+
+		return Order;
+	};
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+
+	ArithmeticAddNode* AddNode = new ArithmeticAddNode();
+	AddNode->SetName("Add");
+	ASSERT_TRUE(SourceArea->AddNode(AddNode));
+	IntegerLiteralNode* FirstLiteral = TEST_TOOLS.CreateIntegerLiteralNode(5);
+	FirstLiteral->SetName("FirstLiteral");
+	ASSERT_TRUE(SourceArea->AddNode(FirstLiteral));
+	IntegerLiteralNode* SecondLiteral = TEST_TOOLS.CreateIntegerLiteralNode(7);
+	SecondLiteral->SetName("SecondLiteral");
+	ASSERT_TRUE(SourceArea->AddNode(SecondLiteral));
+	IntegerVariableNode* Variable = TEST_TOOLS.CreateIntegerVariableNode(-1);
+	Variable->SetName("Variable");
+	ASSERT_TRUE(SourceArea->AddNode(Variable));
+
+	// Connecting input A again puts the connection of the result in front of the connections of both inputs.
+	ASSERT_TRUE(SourceArea->TryToConnect(FirstLiteral, 0, AddNode, 1));
+	ASSERT_TRUE(SourceArea->TryToConnect(AddNode, 1, Variable, 1));
+	ASSERT_TRUE(SourceArea->TryToConnect(SecondLiteral, 0, AddNode, 2));
+	ASSERT_TRUE(SourceArea->TryToDisconnect(FirstLiteral, 0, AddNode, 1));
+	ASSERT_TRUE(SourceArea->TryToConnect(FirstLiteral, 0, AddNode, 1));
+	const std::vector<std::string> SourceOrder = GetSavedConnectionOrder(SourceArea);
+	ASSERT_EQ(SourceOrder, (std::vector<std::string>{ "Add->Variable", "SecondLiteral->Add", "FirstLiteral->Add" }));
+
+	// The connection the target area already has stays in front of the copied ones.
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(TargetArea, nullptr);
+	Node* ExistingProducer = new Node();
+	ExistingProducer->SetName("ExistingProducer");
+	ASSERT_TRUE(ExistingProducer->AddSocket(new NodeSocket(ExistingProducer, "TYPE_A", "out", NodeSocket::SocketFlow::Output)));
+	ASSERT_TRUE(TargetArea->AddNode(ExistingProducer));
+	Node* ExistingConsumer = new Node();
+	ExistingConsumer->SetName("ExistingConsumer");
+	ASSERT_TRUE(ExistingConsumer->AddSocket(new NodeSocket(ExistingConsumer, "TYPE_A", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(TargetArea->AddNode(ExistingConsumer));
+	ASSERT_TRUE(TargetArea->TryToConnect(ExistingProducer, 0, ExistingConsumer, 0));
+
+	NODE_SYSTEM.CopyElementsTo(SourceArea, TargetArea);
+	EXPECT_EQ(TargetArea->GetConnectionCount(), 4);
+
+	std::vector<std::string> ExpectedOrder = { "ExistingProducer->ExistingConsumer" };
+	ExpectedOrder.insert(ExpectedOrder.end(), SourceOrder.begin(), SourceOrder.end());
+	EXPECT_EQ(GetSavedConnectionOrder(TargetArea), ExpectedOrder);
+
+	NODE_SYSTEM.Clear();
+}

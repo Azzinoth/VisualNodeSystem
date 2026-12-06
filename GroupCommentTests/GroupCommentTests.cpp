@@ -489,6 +489,40 @@ TEST(GroupComment, MoveGroupComment_AfterAttachedNodeDeleted_DropsStaleAndMovesS
 	NODE_SYSTEM.Clear();
 }
 
+TEST(GroupComment, UnSelectAll_ClearsAttachedElements)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	GroupComment* Comment = new GroupComment();
+	Comment->SetSize(ImVec2(500, 500));
+	ASSERT_TRUE(LocalNodeArea->AddGroupComment(Comment));
+
+	Node* NodeInside = new Node();
+	NodeInside->SetPosition(ImVec2(50, 50));
+	NodeInside->SetSize(ImVec2(50, 50));
+	ASSERT_TRUE(LocalNodeArea->AddNode(NodeInside));
+
+	ASSERT_TRUE(LocalNodeArea->AddSelected(Comment));
+	ASSERT_EQ(LocalNodeArea->GetGroupCommentAttachedNodeCount(Comment), 1);
+
+	// Deselecting all must drop the attached elements, as UnSelect(GroupComment*) does.
+	LocalNodeArea->UnSelectAll();
+	ASSERT_FALSE(LocalNodeArea->IsSelected(Comment));
+	EXPECT_EQ(LocalNodeArea->GetGroupCommentAttachedNodeCount(Comment), 0);
+
+	// The node leaves the comment, a later move of the comment must not take it along.
+	NodeInside->SetPosition(ImVec2(1000, 1000));
+	const ImVec2 CommentBefore = Comment->GetPosition();
+	LocalNodeArea->MoveGroupComment(Comment, ImVec2(10, 10));
+	EXPECT_EQ(Comment->GetPosition(), CommentBefore + ImVec2(10, 10));
+	EXPECT_EQ(NodeInside->GetPosition(), ImVec2(1000, 1000));
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(GroupComment, MoveGroupComment_NullGroupComment_IsIgnored)
 {
 	NODE_SYSTEM.Clear();
