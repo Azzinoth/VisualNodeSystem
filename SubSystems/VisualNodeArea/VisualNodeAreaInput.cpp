@@ -1192,12 +1192,8 @@ bool NodeArea::UnSelect(GroupComment* GroupComment)
 
 void NodeArea::UnSelectAllGroupComments()
 {
-	for (size_t i = 0; i < SelectedGroupComments.size(); i++)
-	{
-		SelectedGroupComments[i]->bSelected = false;
-	}
-
-	SelectedGroupComments.clear();
+	while (!SelectedGroupComments.empty())
+		UnSelect(SelectedGroupComments.back());
 }
 
 bool NodeArea::AddSelected(RerouteNode* RerouteNode)

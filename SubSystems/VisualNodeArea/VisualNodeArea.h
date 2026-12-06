@@ -513,8 +513,17 @@ namespace VisNodeSys
 		// FE_TO_DO: Here I am using internal ImGui functions. Need to find a way to avoid it.
 		ImGuiWindow* GetCurrentWindowImpl() const;
 
-		// Scans the connection list to find a pair requiring reordering based on dependencies.
-		std::pair<int, int> FindOutOfOrderConnectionPair(Json::Value& Root, std::vector<Json::String>& ConnectionList, std::unordered_map<FEUUID, Node*>& LoadedNodes);
+		// IDs of the two sockets of a connection.
+		struct ConnectionRecord
+		{
+			FEUUID OutNodeID;
+			FEUUID OutSocketID;
+			FEUUID InNodeID;
+			FEUUID InSocketID;
+		};
+
+		// Indices of the records in an order where a node's input connections come before its output connections.
+		static std::vector<size_t> OrderConnectionsByDependency(const std::vector<ConnectionRecord>& Records);
 		// Checks that refuse a load before anything in the area is changed.
 		bool ShouldProceedWithLoading(const Json::Value& Root) const;
 		void LoadFromJsonInternal(Json::Value& Root);
@@ -524,7 +533,8 @@ namespace VisNodeSys
 		// Sockets of link nodes and of sub area boundary nodes mirror sockets of nodes that are not reloaded with this area.
 		bool IsSavedDataMatchingMirrorPartners(const Json::Value& Root) const;
 		bool WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData, std::unordered_map<FEUUID, Node*>& LoadedNodes);
-		void RestoreSavedOrderOfConnections(const Json::Value& SavedConnections, const std::vector<Json::String>& KeysInSavedOrder);
+		// Puts the connections, and the connected sockets of every socket, in the order of the records.
+		void RestoreConnectionOrder(const std::vector<ConnectionRecord>& RecordsInOrder);
 	};
 #include "VisualNodeArea.inl"
 }

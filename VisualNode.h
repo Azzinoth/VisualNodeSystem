@@ -86,6 +86,7 @@ namespace VisNodeSys
 	public:
 		Node(const FEUUID& ID = FEUUID());
 		Node(const Node& Other);
+		Node& operator=(const Node& Other) = delete;
 
 		FEUUID GetID() const;
 

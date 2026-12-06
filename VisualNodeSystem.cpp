@@ -514,9 +514,7 @@ bool NodeSystem::IsAlreadyConnected(NodeSocket* FirstSocket, NodeSocket* SecondS
 	return false;
 }
 
-void NodeSystem::ProcessConnections(const std::vector<NodeSocket*>& Sockets,
-									std::unordered_map<NodeSocket*, std::pair<FEUUID, FEUUID>>& OldToNewSocket,
-									NodeArea* TargetArea, size_t NodeShift, const std::vector<Node*>& SourceNodes)
+bool NodeSystem::CopyConnection(NodeSocket* OldOutSocket, NodeSocket* OldInSocket, const std::unordered_map<NodeSocket*, std::pair<FEUUID, FEUUID>>& OldToNewSocket, NodeArea* TargetArea)
 {
 	// Callbacks of the target area may delete copied nodes or their sockets, so a copy is found by IDs before each use.
 	auto GetCopiedSocket = [&](NodeSocket* OldSocket) -> NodeSocket* {
@@ -527,86 +525,68 @@ void NodeSystem::ProcessConnections(const std::vector<NodeSocket*>& Sockets,
 		return TargetArea->GetSocketByID(Record->second.first, Record->second.second);
 	};
 
-	for (size_t i = 0; i < Sockets.size(); i++)
+	NodeSocket* NewOutSocket = GetCopiedSocket(OldOutSocket);
+	NodeSocket* NewInSocket = GetCopiedSocket(OldInSocket);
+	if (NewOutSocket == nullptr || NewInSocket == nullptr)
+		return true;
+
+	// Check if we have already established this connection.
+	if (IsAlreadyConnected(NewOutSocket, NewInSocket, TargetArea->Connections))
+		return true;
+
+	// Look the original connection up in the area that owns this socket's node.
+	NodeArea* OwningArea = OldOutSocket->GetParent() != nullptr ? OldOutSocket->GetParent()->GetParentArea() : nullptr;
+	Connection* OldConnection = OwningArea != nullptr ? OwningArea->GetConnection(OldOutSocket, OldInSocket) : nullptr;
+
+	if (!TargetArea->TryToConnect(NewOutSocket->GetParent(), NewOutSocket->GetID(), NewInSocket->GetParent(), NewInSocket->GetID()))
+		return false;
+
+	// AFTER_CONNECTED callbacks, inside TryToConnect may, have created or deleted connections.
+	Connection* NewConnection = TargetArea->GetConnection(NewOutSocket, NewInSocket);
+	if (NewConnection == nullptr)
+		return true;
+
+	// Only copy reroute nodes if the original connection was located.
+	if (OldConnection != nullptr)
 	{
-		NodeSocket* CurrentSocket = Sockets[i];
-		if (CurrentSocket == nullptr)
-			continue;
-
-		// Skip the socket if its node was not copied into the target.
-		if (OldToNewSocket.find(CurrentSocket) == OldToNewSocket.end())
-			continue;
-
-		for (const auto& ConnectedSocket : CurrentSocket->ConnectedSockets)
+		std::unordered_map<RerouteNode*, RerouteNode*> OldToNewRerouteNode;
+		// First pass to fill OldToNewRerouteNode map and other information that does not depend on OldToNewRerouteNode map.
+		for (size_t j = 0; j < OldConnection->RerouteNodes.size(); j++)
 		{
-			if (ConnectedSocket == nullptr || ConnectedSocket->GetParent() == nullptr)
-				continue;
+			RerouteNode* OldReroute = OldConnection->RerouteNodes[j];
+			RerouteNode* NewReroute = new RerouteNode();
+			NewReroute->ID = GenerateID();
+			NewReroute->Parent = NewConnection;
+			NewReroute->Position = OldReroute->Position;
 
-			if (Node::IsNodeWithIDInList(ConnectedSocket->GetParent()->GetID(), SourceNodes))
-			{
-				NodeSocket* NewCurrentSocket = GetCopiedSocket(CurrentSocket);
-				NodeSocket* NewConnectedSocket = GetCopiedSocket(ConnectedSocket);
-				if (NewCurrentSocket == nullptr || NewConnectedSocket == nullptr)
-					continue;
+			if (OldReroute->BeginSocket != nullptr)
+				NewReroute->BeginSocket = GetCopiedSocket(OldReroute->BeginSocket);
 
-				// Check if we have already established this connection.
-				if (!IsAlreadyConnected(NewCurrentSocket, NewConnectedSocket, TargetArea->Connections))
-				{
-					std::unordered_map<RerouteNode*, RerouteNode*> OldToNewRerouteNode;
-					// Look the original connection up in the area that owns this socket's node.
-					NodeArea* OwningArea = CurrentSocket->GetParent() != nullptr ? CurrentSocket->GetParent()->GetParentArea() : nullptr;
-					Connection* OldConnection = OwningArea != nullptr ? OwningArea->GetConnection(CurrentSocket, ConnectedSocket) : nullptr;
+			if (OldReroute->EndSocket != nullptr)
+				NewReroute->EndSocket = GetCopiedSocket(OldReroute->EndSocket);
 
-					if (!TargetArea->TryToConnect(NewCurrentSocket->GetParent(), NewCurrentSocket->GetID(), NewConnectedSocket->GetParent(), NewConnectedSocket->GetID()))
-						continue;
+			// Associate old to new
+			OldToNewRerouteNode[OldConnection->RerouteNodes[j]] = NewReroute;
 
-					// AFTER_CONNECTED callbacks, inside TryToConnect may, have created or deleted connections.
-					Connection* NewConnection = TargetArea->GetConnection(NewCurrentSocket, NewConnectedSocket);
-					if (NewConnection == nullptr)
-						continue;
+			NewConnection->RerouteNodes.push_back(NewReroute);
+		}
 
-					// Only copy reroute nodes if the original connection was located.
-					if (OldConnection != nullptr)
-					{
-						// First pass to fill OldToNewRerouteNode map and other information that does not depend on OldToNewRerouteNode map.
-						for (size_t j = 0; j < OldConnection->RerouteNodes.size(); j++)
-						{
-							RerouteNode* OldReroute = OldConnection->RerouteNodes[j];
-							RerouteNode* NewReroute = new RerouteNode();
-							NewReroute->ID = GenerateID();
-							NewReroute->Parent = NewConnection;
-							NewReroute->Position = OldReroute->Position;
+		// Second pass to fill all other info.
+		for (size_t j = 0; j < OldConnection->RerouteNodes.size(); j++)
+		{
+			RerouteNode* OldReroute = OldConnection->RerouteNodes[j];
 
-							if (OldReroute->BeginSocket != nullptr)
-								NewReroute->BeginSocket = GetCopiedSocket(OldReroute->BeginSocket);
-
-							if (OldReroute->EndSocket != nullptr)
-								NewReroute->EndSocket = GetCopiedSocket(OldReroute->EndSocket);
-
-							// Associate old to new
-							OldToNewRerouteNode[OldConnection->RerouteNodes[j]] = NewReroute;
-
-							NewConnection->RerouteNodes.push_back(NewReroute);
-						}
-
-						// Second pass to fill all other info.
-						for (size_t j = 0; j < OldConnection->RerouteNodes.size(); j++)
-						{
-							RerouteNode* OldReroute = OldConnection->RerouteNodes[j];
-
-							if (OldReroute->BeginReroute != nullptr)
-								OldToNewRerouteNode[OldReroute]->BeginReroute = OldToNewRerouteNode[OldReroute->BeginReroute];
-							if (OldReroute->EndReroute != nullptr)
-								OldToNewRerouteNode[OldReroute]->EndReroute = OldToNewRerouteNode[OldReroute->EndReroute];
-						}
-					}
-				}
-			}
+			if (OldReroute->BeginReroute != nullptr)
+				OldToNewRerouteNode[OldReroute]->BeginReroute = OldToNewRerouteNode[OldReroute->BeginReroute];
+			if (OldReroute->EndReroute != nullptr)
+				OldToNewRerouteNode[OldReroute]->EndReroute = OldToNewRerouteNode[OldReroute->EndReroute];
 		}
 	}
+
+	return true;
 }
 
-void NodeSystem::CopyNodesInternal(const std::vector<Node*>& SourceNodes, NodeArea* TargetArea, const size_t NodeShift)
+void NodeSystem::CopyNodesInternal(const std::vector<Node*>& SourceNodes, NodeArea* TargetArea)
 {
 	// Copy all nodes to new node area.
 	std::unordered_map<Node*, Node*> OldToNewNode;
@@ -650,13 +630,67 @@ void NodeSystem::CopyNodesInternal(const std::vector<Node*>& SourceNodes, NodeAr
 			OldToNewSocket[SourceNodes[i]->Output[j]] = std::make_pair(CopyOfNode->GetID(), CopyOfNode->Output[j]->GetID());
 	}
 
-	// Recreate all connections.
+	// Connections between copied nodes are recreated in the order they have in their areas.
+	std::vector<NodeArea*> SourceAreas;
 	for (size_t i = 0; i < SourceNodes.size(); i++)
 	{
-		if (SourceNodes[i] == nullptr)
+		if (SourceNodes[i] == nullptr || SourceNodes[i]->GetParentArea() == nullptr)
 			continue;
 
-		ProcessConnections(SourceNodes[i]->Output, OldToNewSocket, TargetArea, NodeShift + i, SourceNodes);
+		if (std::find(SourceAreas.begin(), SourceAreas.end(), SourceNodes[i]->GetParentArea()) == SourceAreas.end())
+			SourceAreas.push_back(SourceNodes[i]->GetParentArea());
+	}
+
+	std::vector<std::pair<NodeSocket*, NodeSocket*>> OldConnectionSockets;
+	std::vector<NodeArea::ConnectionRecord> NewConnectionRecords;
+	for (size_t i = 0; i < SourceAreas.size(); i++)
+	{
+		for (size_t j = 0; j < SourceAreas[i]->Connections.size(); j++)
+		{
+			NodeSocket* OldOutSocket = SourceAreas[i]->Connections[j]->Out;
+			NodeSocket* OldInSocket = SourceAreas[i]->Connections[j]->In;
+			auto NewOut = OldToNewSocket.find(OldOutSocket);
+			auto NewIn = OldToNewSocket.find(OldInSocket);
+			if (NewOut == OldToNewSocket.end() || NewIn == OldToNewSocket.end())
+				continue;
+
+			OldConnectionSockets.push_back(std::make_pair(OldOutSocket, OldInSocket));
+			NewConnectionRecords.push_back({ NewOut->second.first, NewOut->second.second, NewIn->second.first, NewIn->second.second });
+		}
+	}
+
+	// Connections the target area had before the copy keep their place in front of the copied ones.
+	std::vector<NodeArea::ConnectionRecord> ConnectionOrder;
+	for (size_t i = 0; i < TargetArea->Connections.size(); i++)
+	{
+		const Connection* ExistingConnection = TargetArea->Connections[i];
+		ConnectionOrder.push_back({ ExistingConnection->Out->GetParent()->GetID(), ExistingConnection->Out->GetID(), ExistingConnection->In->GetParent()->GetID(), ExistingConnection->In->GetID() });
+	}
+	ConnectionOrder.insert(ConnectionOrder.end(), NewConnectionRecords.begin(), NewConnectionRecords.end());
+
+	std::vector<size_t> FailedConnections;
+	for (size_t i = 0; i < OldConnectionSockets.size(); i++)
+	{
+		if (!CopyConnection(OldConnectionSockets[i].first, OldConnectionSockets[i].second, OldToNewSocket, TargetArea))
+			FailedConnections.push_back(i);
+	}
+
+	if (!FailedConnections.empty())
+	{
+		// Multi-type socket outputs get their final type from the connected inputs of their node, so failed connections are retried in dependency order.
+		std::vector<NodeArea::ConnectionRecord> FailedRecords;
+		for (size_t i = 0; i < FailedConnections.size(); i++)
+			FailedRecords.push_back(NewConnectionRecords[FailedConnections[i]]);
+
+		const std::vector<size_t> RetryOrder = NodeArea::OrderConnectionsByDependency(FailedRecords);
+		for (size_t i = 0; i < RetryOrder.size(); i++)
+		{
+			const size_t ConnectionIndex = FailedConnections[RetryOrder[i]];
+			CopyConnection(OldConnectionSockets[ConnectionIndex].first, OldConnectionSockets[ConnectionIndex].second, OldToNewSocket, TargetArea);
+		}
+
+		// Retried connections were added last, so the order has to be restored.
+		TargetArea->RestoreConnectionOrder(ConnectionOrder);
 	}
 }
 
@@ -682,8 +716,7 @@ void NodeSystem::CopyElementsTo(NodeArea* SourceNodeArea, NodeArea* TargetNodeAr
 	if (SourceNodeArea == nullptr || TargetNodeArea == nullptr || SourceNodeArea == TargetNodeArea)
 		return;
 
-	const size_t NodeShift = TargetNodeArea->Nodes.size();
-	CopyNodesInternal(SourceNodeArea->Nodes, TargetNodeArea, NodeShift);
+	CopyNodesInternal(SourceNodeArea->Nodes, TargetNodeArea);
 
 	for (size_t i = 0; i < SourceNodeArea->GroupComments.size(); i++)
 	{

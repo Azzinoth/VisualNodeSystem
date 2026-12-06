@@ -306,35 +306,35 @@ Json::Value NodeArea::ToJsonObject() const
 	return Root;
 }
 
-std::pair<int, int> NodeArea::FindOutOfOrderConnectionPair(Json::Value& Root, std::vector<Json::String>& ConnectionList, std::unordered_map<FEUUID, Node*>& LoadedNodes)
+std::vector<size_t> NodeArea::OrderConnectionsByDependency(const std::vector<ConnectionRecord>& Records)
 {
-	for (size_t i = 0; i < ConnectionList.size(); i++)
+	std::vector<size_t> Order(Records.size());
+	for (size_t i = 0; i < Order.size(); i++)
+		Order[i] = i;
+
+	// Repeatedly swaps the first pair where the output node of a connection is the input node of a later one (A->B before B->C).
+	const size_t MaxSwaps = Order.size() * Order.size();
+	for (size_t SwapCount = 0; SwapCount < MaxSwaps; SwapCount++)
 	{
-		const Json::Value& ConnectionData = Root["Connections"][ConnectionList[i]];
-
-		FEUUID OutSocketID = FromStringLegacyCompatible(ConnectionData["Out"]["SocketID"].asCString());
-		FEUUID OutNodeID = FromStringLegacyCompatible(ConnectionData["Out"]["NodeID"].asCString());
-
-		Node* ConnectionOutNode = LoadedNodes[OutNodeID];
-
-		// Check against subsequent connections in the list.
-		for (size_t j = i + 1; j < ConnectionList.size(); j++)
+		bool bSwapped = false;
+		for (size_t i = 0; i < Order.size() && !bSwapped; i++)
 		{
-			const Json::Value& NextConnectionData = Root["Connections"][ConnectionList[j]];
-
-			FEUUID NextInSocketID = FromStringLegacyCompatible(NextConnectionData["In"]["SocketID"].asCString());
-			FEUUID NextInNodeID = FromStringLegacyCompatible(NextConnectionData["In"]["NodeID"].asCString());
-
-			Node* NextConnectionInNode = LoadedNodes[NextInNodeID];
-
-			// If the output node of the current connection is the same as
-			// the input node of a connection appearing later, we have a dependency.
-			if (ConnectionOutNode == NextConnectionInNode)
-				return std::make_pair(static_cast<int>(i), static_cast<int>(j));
+			for (size_t j = i + 1; j < Order.size(); j++)
+			{
+				if (Records[Order[i]].OutNodeID == Records[Order[j]].InNodeID)
+				{
+					std::swap(Order[i], Order[j]);
+					bSwapped = true;
+					break;
+				}
+			}
 		}
+
+		if (!bSwapped)
+			break;
 	}
 
-	return std::make_pair(-1, -1);
+	return Order;
 }
 
 static bool AreSavedSocketsSameAs(const Json::Value& SavedSockets, const Node* ExistingNode, NodeSocket::SocketFlow ExistingSocketsFlow)
@@ -579,6 +579,7 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 		std::vector<Json::String> ConnectionsList = Root["Connections"].getMemberNames();
 		SortKeysInSavedOrder(ConnectionsList);
 		std::vector<Json::String> ValidConnectionKeys;
+		std::vector<ConnectionRecord> ValidConnectionRecords;
 		for (size_t i = 0; i < ConnectionsList.size(); i++)
 		{
 			if (!Root["Connections"][ConnectionsList[i]].isObject())
@@ -605,48 +606,35 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 				continue;
 
 			ValidConnectionKeys.push_back(ConnectionsList[i]);
+			ValidConnectionRecords.push_back({ OutNodeID, OutSocketID, InNodeID, InSocketID });
 		}
 
 		// Process connections.
-		std::vector<Json::String> FailedConnectionsList;
+		std::vector<size_t> FailedConnections;
 		for (size_t i = 0; i < ValidConnectionKeys.size(); i++)
 		{
 			const Json::Value& ConnectionData = Root["Connections"][ValidConnectionKeys[i]];
 
 			if (!WorkOnLoadedConnection(Root, ConnectionData, LoadedNodes))
-				FailedConnectionsList.push_back(ValidConnectionKeys[i]);
+				FailedConnections.push_back(i);
 		}
 
-		if (!FailedConnectionsList.empty())
+		if (!FailedConnections.empty())
 		{
-			// Reorder failed connections for type resolution.
-			// Required because multi-type socket outputs depend on connected inputs to determine their final type.
-			// This loop enforces that inputs to a node are processed before its outputs, enabling type deduction.
-			// It ensures this order via repeated swapping based on the detected dependency (e.g., process A->B before B->C).
-			size_t MaxSwaps = FailedConnectionsList.size() * FailedConnectionsList.size();
-			size_t SwapCount = 0;
-			while (SwapCount < MaxSwaps)
+			// Multi-type socket outputs get their final type from the connected inputs of their node, so failed connections are retried in dependency order.
+			std::vector<ConnectionRecord> FailedRecords;
+			for (size_t i = 0; i < FailedConnections.size(); i++)
+				FailedRecords.push_back(ValidConnectionRecords[FailedConnections[i]]);
+
+			const std::vector<size_t> RetryOrder = OrderConnectionsByDependency(FailedRecords);
+			for (size_t i = 0; i < RetryOrder.size(); i++)
 			{
-				std::pair<int, int> SwapIndices = FindOutOfOrderConnectionPair(Root, FailedConnectionsList, LoadedNodes);
-				if (SwapIndices.first == -1 || SwapIndices.second == -1)
-					break;
-
-				std::string KeyToSwap = FailedConnectionsList[SwapIndices.first];
-				FailedConnectionsList[SwapIndices.first] = FailedConnectionsList[SwapIndices.second];
-				FailedConnectionsList[SwapIndices.second] = KeyToSwap;
-
-				SwapCount++;
-			}
-
-			for (size_t i = 0; i < FailedConnectionsList.size(); i++)
-			{
-				const Json::Value& ConnectionData = Root["Connections"][FailedConnectionsList[i]];
-				if (!WorkOnLoadedConnection(Root, ConnectionData, LoadedNodes))
-					continue;
+				const Json::Value& ConnectionData = Root["Connections"][ValidConnectionKeys[FailedConnections[RetryOrder[i]]]];
+				WorkOnLoadedConnection(Root, ConnectionData, LoadedNodes);
 			}
 
 			// Retried connections were added last, so the saved order has to be restored.
-			RestoreSavedOrderOfConnections(Root["Connections"], ValidConnectionKeys);
+			RestoreConnectionOrder(ValidConnectionRecords);
 		}
 	}
 
@@ -683,24 +671,23 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 	}
 }
 
-void NodeArea::RestoreSavedOrderOfConnections(const Json::Value& SavedConnections, const std::vector<Json::String>& KeysInSavedOrder)
+void NodeArea::RestoreConnectionOrder(const std::vector<ConnectionRecord>& RecordsInOrder)
 {
 	std::vector<Connection*> OrderedConnections;
 	std::unordered_set<Connection*> AlreadyOrdered;
-	for (size_t i = 0; i < KeysInSavedOrder.size(); i++)
+	for (size_t i = 0; i < RecordsInOrder.size(); i++)
 	{
-		const Json::Value& ConnectionData = SavedConnections[KeysInSavedOrder[i]];
-		const NodeSocket* OutSocket = GetSocketByID(FromStringLegacyCompatible(ConnectionData["Out"]["NodeID"].asCString()), FromStringLegacyCompatible(ConnectionData["Out"]["SocketID"].asCString()));
-		const NodeSocket* InSocket = GetSocketByID(FromStringLegacyCompatible(ConnectionData["In"]["NodeID"].asCString()), FromStringLegacyCompatible(ConnectionData["In"]["SocketID"].asCString()));
+		const NodeSocket* OutSocket = GetSocketByID(RecordsInOrder[i].OutNodeID, RecordsInOrder[i].OutSocketID);
+		const NodeSocket* InSocket = GetSocketByID(RecordsInOrder[i].InNodeID, RecordsInOrder[i].InSocketID);
 		if (OutSocket == nullptr || InSocket == nullptr)
 			continue;
 
-		Connection* LoadedConnection = GetConnection(OutSocket, InSocket);
-		if (LoadedConnection != nullptr && AlreadyOrdered.insert(LoadedConnection).second)
-			OrderedConnections.push_back(LoadedConnection);
+		Connection* ListedConnection = GetConnection(OutSocket, InSocket);
+		if (ListedConnection != nullptr && AlreadyOrdered.insert(ListedConnection).second)
+			OrderedConnections.push_back(ListedConnection);
 	}
 
-	// Connections that are not in the saved data, for example created by callbacks, go after the saved ones.
+	// Connections that are not in the list, for example created by callbacks, go after the listed ones.
 	for (size_t i = 0; i < Connections.size(); i++)
 	{
 		if (AlreadyOrdered.find(Connections[i]) == AlreadyOrdered.end())

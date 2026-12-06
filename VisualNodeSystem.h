@@ -34,10 +34,9 @@ namespace VisNodeSys
 		std::unordered_map<FEUUID, NodeAreaLinkRecord> NodeAreaLinkRecords;
 
 		bool IsAlreadyConnected(NodeSocket* FirstSocket, NodeSocket* SecondSocket, const std::vector<Connection*>& Connections);
-		void ProcessConnections(const std::vector<NodeSocket*>& Sockets,
-								std::unordered_map<NodeSocket*, std::pair<FEUUID, FEUUID>>& OldToNewSocket,
-								NodeArea* TargetArea, size_t NodeShift, const std::vector<Node*>& SourceNodes);
-		void CopyNodesInternal(const std::vector<Node*>& SourceNodes, NodeArea* TargetArea, const size_t NodeShift = 0);
+		// Returns false when the target area refused the connection.
+		bool CopyConnection(NodeSocket* OldOutSocket, NodeSocket* OldInSocket, const std::unordered_map<NodeSocket*, std::pair<FEUUID, FEUUID>>& OldToNewSocket, NodeArea* TargetArea);
+		void CopyNodesInternal(const std::vector<Node*>& SourceNodes, NodeArea* TargetArea);
 
 		LinkNode* CreateLinkNodeInternal(bool bIsInputNode);
 		NodeAreaLinkRecord* GetLinkDataByNodeID(const FEUUID& NodeID);

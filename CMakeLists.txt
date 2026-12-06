@@ -337,6 +337,7 @@ if(VISUAL_NODE_SYSTEM_BUILD_SHARED_LIBS)
 		file(GLOB IMGUI_SOURCES
 			"${DEAR_IMGUI_INCLUDE_DIR}/*.cpp"
 			"${DEAR_IMGUI_INCLUDE_DIR}/*.h"
+			"${DEAR_IMGUI_INCLUDE_DIR}/misc/cpp/imgui_stdlib.cpp"
 		)
 		target_sources(VisualNodeSystem PRIVATE ${IMGUI_SOURCES})
 		source_group("Source Files/ThirdParty/ImGui" FILES ${IMGUI_SOURCES})
