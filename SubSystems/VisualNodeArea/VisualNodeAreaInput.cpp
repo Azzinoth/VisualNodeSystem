@@ -737,7 +737,7 @@ void NodeArea::MouseDraggingGroupCommentUpdate()
 				MovedElementIDs.insert(SelectedGroupComments[i]->GetID());
 
 			for (size_t i = 0; i < SelectedGroupComments.size(); i++)
-				MoveGroupCommentInternal(SelectedGroupComments[i], GetMouseDelta(), MovedElementIDs);
+				MoveGroupCommentInternal(SelectedGroupComments[i], GetMouseDelta(), MovedElementIDs, true);
 		}
 	}
 }
@@ -749,10 +749,10 @@ void NodeArea::MoveGroupComment(GroupComment* Comment, ImVec2 Delta)
 
 	std::unordered_set<FEUUID> MovedElementIDs;
 	MovedElementIDs.insert(Comment->GetID());
-	MoveGroupCommentInternal(Comment, Delta, MovedElementIDs);
+	MoveGroupCommentInternal(Comment, Delta, MovedElementIDs, false);
 }
 
-void NodeArea::MoveGroupCommentInternal(GroupComment* Comment, ImVec2 Delta, std::unordered_set<FEUUID>& MovedElementIDs)
+void NodeArea::MoveGroupCommentInternal(GroupComment* Comment, ImVec2 Delta, std::unordered_set<FEUUID>& MovedElementIDs, bool bMovedByUser)
 {
 	Comment->Position += Delta;
 
@@ -770,8 +770,11 @@ void NodeArea::MoveGroupCommentInternal(GroupComment* Comment, ImVec2 Delta, std
 			continue;
 		}
 
+		if (bMovedByUser && !AttachedNode->CouldBeMoved())
+			continue;
+
 		// An element shared between nested comments must be moved only once per pass.
-		if (!IsSelected(AttachedNode) && MovedElementIDs.find(AttachedNode->GetID()) == MovedElementIDs.end())
+		if ((!bMovedByUser || !IsSelected(AttachedNode)) && MovedElementIDs.find(AttachedNode->GetID()) == MovedElementIDs.end())
 		{
 			MovedElementIDs.insert(AttachedNode->GetID());
 			AttachedNode->SetPosition(AttachedNode->GetPosition() + Delta);
@@ -788,7 +791,7 @@ void NodeArea::MoveGroupCommentInternal(GroupComment* Comment, ImVec2 Delta, std
 			continue;
 		}
 
-		if (!IsSelected(AttachedReroute) && MovedElementIDs.find(AttachedReroute->GetID()) == MovedElementIDs.end())
+		if ((!bMovedByUser || !IsSelected(AttachedReroute)) && MovedElementIDs.find(AttachedReroute->GetID()) == MovedElementIDs.end())
 		{
 			MovedElementIDs.insert(AttachedReroute->GetID());
 			AttachedReroute->Position += Delta;
@@ -805,12 +808,12 @@ void NodeArea::MoveGroupCommentInternal(GroupComment* Comment, ImVec2 Delta, std
 			continue;
 		}
 
-		if (!IsSelected(AttachedComment) && MovedElementIDs.find(AttachedComment->GetID()) == MovedElementIDs.end())
+		if ((!bMovedByUser || !IsSelected(AttachedComment)) && MovedElementIDs.find(AttachedComment->GetID()) == MovedElementIDs.end())
 		{
 			MovedElementIDs.insert(AttachedComment->GetID());
 			// Move directly instead of going through SetPosition so the set of already moved elements is carried through the whole pass.
 			AttachElementsToGroupComment(AttachedComment);
-			MoveGroupCommentInternal(AttachedComment, Delta, MovedElementIDs);
+			MoveGroupCommentInternal(AttachedComment, Delta, MovedElementIDs, bMovedByUser);
 		}
 	}
 }

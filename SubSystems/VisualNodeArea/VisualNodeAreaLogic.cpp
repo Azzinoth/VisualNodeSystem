@@ -546,22 +546,40 @@ void NodeArea::PropagateUpdateToConnectedNodes(const Node* CallerNode) const
 
 	NodeSystem::ExecutionEventScope EventScope;
 
-	for (size_t i = 0; i < CallerNode->Input.size(); i++)
-	{
-		auto Connections = GetAllConnections(CallerNode->Input[i]);
-		for (size_t j = 0; j < Connections.size(); j++)
+	// An UPDATE handler may delete nodes and connections, so connections are kept by IDs and looked up before each notification.
+	auto GetConnectionRecords = [&](const std::vector<NodeSocket*>& Sockets) {
+		std::vector<ConnectionRecord> Records;
+		for (size_t i = 0; i < Sockets.size(); i++)
 		{
-			Connections[j]->Out->GetParent()->SocketEvent(Connections[j]->Out, Connections[j]->In, UPDATE);
+			const std::vector<Connection*> SocketConnections = GetAllConnections(Sockets[i]);
+			for (size_t j = 0; j < SocketConnections.size(); j++)
+				Records.push_back({ SocketConnections[j]->Out->GetParent()->GetID(), SocketConnections[j]->Out->GetID(), SocketConnections[j]->In->GetParent()->GetID(), SocketConnections[j]->In->GetID() });
 		}
+
+		return Records;
+	};
+
+	const std::vector<ConnectionRecord> ConnectionsToInputs = GetConnectionRecords(CallerNode->Input);
+	const std::vector<ConnectionRecord> ConnectionsFromOutputs = GetConnectionRecords(CallerNode->Output);
+
+	for (size_t i = 0; i < ConnectionsToInputs.size(); i++)
+	{
+		NodeSocket* OutSocket = GetSocketByID(ConnectionsToInputs[i].OutNodeID, ConnectionsToInputs[i].OutSocketID);
+		NodeSocket* InSocket = GetSocketByID(ConnectionsToInputs[i].InNodeID, ConnectionsToInputs[i].InSocketID);
+		if (OutSocket == nullptr || InSocket == nullptr || GetConnection(OutSocket, InSocket) == nullptr)
+			continue;
+
+		OutSocket->GetParent()->SocketEvent(OutSocket, InSocket, UPDATE);
 	}
 
-	for (size_t i = 0; i < CallerNode->Output.size(); i++)
+	for (size_t i = 0; i < ConnectionsFromOutputs.size(); i++)
 	{
-		auto Connections = GetAllConnections(CallerNode->Output[i]);
-		for (size_t j = 0; j < Connections.size(); j++)
-		{
-			Connections[j]->In->GetParent()->SocketEvent(Connections[j]->In, Connections[j]->Out, UPDATE);
-		}
+		NodeSocket* OutSocket = GetSocketByID(ConnectionsFromOutputs[i].OutNodeID, ConnectionsFromOutputs[i].OutSocketID);
+		NodeSocket* InSocket = GetSocketByID(ConnectionsFromOutputs[i].InNodeID, ConnectionsFromOutputs[i].InSocketID);
+		if (OutSocket == nullptr || InSocket == nullptr || GetConnection(OutSocket, InSocket) == nullptr)
+			continue;
+
+		InSocket->GetParent()->SocketEvent(InSocket, OutSocket, UPDATE);
 	}
 }
 

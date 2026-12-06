@@ -90,14 +90,10 @@ void NodeArea::Update()
 	if (!NODE_CORE.bIsInTestMode)
 		InputUpdate();
 
-	for (int i = 0; i < static_cast<int>(Nodes.size()); i++)
+	for (size_t i = 0; i < Nodes.size(); i++)
 	{
-		if (Nodes[i]->bShouldBeDestroyed)
-		{
-			Delete(Nodes[i]);
-			i--;
+		if (Nodes[i]->bShouldBeDestroyed && Delete(Nodes[i]))
 			break;
-		}
 	}
 
 	if (!NODE_CORE.bIsInTestMode)

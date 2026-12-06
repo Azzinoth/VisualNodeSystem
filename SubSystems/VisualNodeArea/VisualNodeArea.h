@@ -495,7 +495,7 @@ namespace VisNodeSys
 
 		void GroupCommentDoubleMouseClick();
 		void AttachElementsToGroupComment(GroupComment* GroupComment);
-		void MoveGroupCommentInternal(GroupComment* GroupComment, ImVec2 Delta, std::unordered_set<FEUUID>& MovedElementIDs);
+		void MoveGroupCommentInternal(GroupComment* GroupComment, ImVec2 Delta, std::unordered_set<FEUUID>& MovedElementIDs, bool bMovedByUser);
 
 		void Render();
 		void RenderGrid(ImVec2 CurrentPosition) const;
