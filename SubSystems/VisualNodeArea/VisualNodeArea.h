@@ -369,9 +369,13 @@ namespace VisNodeSys
 #endif
 
 		FEUUID HoveredNodeID;
-		NodeSocket* SocketLookingForConnection = nullptr;
+		FEUUID SocketLookingForConnectionNodeID;
+		FEUUID SocketLookingForConnectionID;
 		Connection* HoveredConnection = nullptr;
-		NodeSocket* SocketHovered = nullptr;
+		FEUUID SocketHoveredNodeID;
+		FEUUID SocketHoveredID;
+		// Set at the start of Render and cleared at its end, so the dragged socket is looked up once per frame, not for every rendered socket.
+		NodeSocket* SocketBeingDraggedThisFrame = nullptr;
 		RerouteNode* RerouteNodeHovered = nullptr;
 		GroupComment* GroupCommentHovered = nullptr;
 
@@ -406,6 +410,9 @@ namespace VisNodeSys
 		void DeleteNodeInternal(const Node* Node, int Index = -1);
 
 		void RemoveStaleSelectionAndHoverReferences();
+		NodeSocket* GetSocketLookingForConnection() const;
+		void SetSocketLookingForConnection(const NodeSocket* Socket);
+		void SetSocketHovered(const NodeSocket* Socket);
 
 		void PropagateNodeEventsCallbacks(Node* Node, NODE_EVENT EventToPropagate) const;
 		ImVec2 SocketToPosition(const NodeSocket* Socket) const;

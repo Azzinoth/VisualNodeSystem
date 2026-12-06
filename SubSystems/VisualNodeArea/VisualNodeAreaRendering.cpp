@@ -185,15 +185,15 @@ void NodeArea::RenderNodeSocket(NodeSocket* Socket) const
 	}
 
 	ImColor SocketInternalPartColor = ImColor(30, 30, 30);
-	if (SocketHovered == Socket)
+	if (SocketHoveredID == Socket->GetID())
 	{
 		SocketColor = SocketColor.Value + ImColor(50, 50, 50).Value;
 		SocketInternalPartColor = ImColor(50, 50, 50);
 		// If potential connection can't be established we will provide visual indication.
-		if (SocketLookingForConnection != nullptr)
+		if (SocketBeingDraggedThisFrame != nullptr)
 		{
 			char* Message = nullptr;
-			SocketColor = SocketHovered->GetParent()->CanConnect(SocketHovered, SocketLookingForConnection, &Message) ?
+			SocketColor = Socket->GetParent()->CanConnect(Socket, SocketBeingDraggedThisFrame, &Message) ?
 																				ImColor(50, 200, 50) : ImColor(200, 50, 50);
 
 			if (Message != nullptr)
@@ -205,12 +205,12 @@ void NodeArea::RenderNodeSocket(NodeSocket* Socket) const
 		}
 	}
 
-	if (SocketLookingForConnection == Socket)
+	if (SocketBeingDraggedThisFrame == Socket)
 	{
 		static ConnectionStyle DefaultConnectionStyle;
 
 		ImColor ConnectionColor = ImColor(200, 200, 200);
-		std::vector<std::string> SocketAllowedTypes = SocketLookingForConnection->GetAllowedTypes();
+		std::vector<std::string> SocketAllowedTypes = SocketBeingDraggedThisFrame->GetAllowedTypes();
 		// TO-DO: Add support for multiple socket types.
 		if (SocketAllowedTypes.size() == 1)
 		{
@@ -223,9 +223,9 @@ void NodeArea::RenderNodeSocket(NodeSocket* Socket) const
 	}
 
 	// Change socket transparency if it can't be connected to.
-	if (Settings.bReduceTransparencyForUnconnectableSockets && SocketLookingForConnection != nullptr)
+	if (Settings.bReduceTransparencyForUnconnectableSockets && SocketBeingDraggedThisFrame != nullptr)
 	{
-		bool bCanConnect = Socket->GetParent()->CanConnect(Socket, SocketLookingForConnection);
+		bool bCanConnect = Socket->GetParent()->CanConnect(Socket, SocketBeingDraggedThisFrame);
 		SocketColor.Value.w = bCanConnect ? 1.0f : 0.25f;
 		SocketInternalPartColor.Value.w = bCanConnect ? 1.0f : 0.25f;
 	}
@@ -299,6 +299,8 @@ void NodeArea::SelectFontSettings() const
 
 void NodeArea::Render()
 {
+	SocketBeingDraggedThisFrame = GetSocketLookingForConnection();
+
 	ImVec2 LocalMousePosition = ScreenToLocal(ImGui::GetMousePos());
 	ImGuiStyle OriginalStyle = ImGui::GetStyle();
 	ImGuiStyle& ZoomStyle = ImGui::GetStyle();
@@ -440,6 +442,8 @@ void NodeArea::Render()
 
 		ImGui::EndPopup();
 	}
+
+	SocketBeingDraggedThisFrame = nullptr;
 }
 
 ImVec2 NodeArea::EvaluateHermiteSpline(float NormalizedParameter, ImVec2 StartPoint, ImVec2 EndPoint, const std::vector<ImVec2>& Tangents) const

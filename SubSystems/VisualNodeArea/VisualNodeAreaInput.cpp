@@ -114,7 +114,7 @@ void NodeArea::SetFocusedInternal(bool NewValue)
 {
 	bFocused = NewValue;
 	if (!bFocused)
-		SocketLookingForConnection = nullptr;
+		SetSocketLookingForConnection(nullptr);
 }
 
 void NodeArea::InputUpdate()
@@ -172,15 +172,17 @@ void NodeArea::MouseInputUpdate()
 		RightMouseClick();
 
 	// Should we connect two sockets ?
-	if (SocketLookingForConnection != nullptr &&
-		SocketHovered != nullptr &&
-		SocketHovered->GetFlowDirection() == NodeSocket::SocketFlow::Input &&
+	NodeSocket* SocketBeingDragged = GetSocketLookingForConnection();
+	NodeSocket* HoveredSocket = GetHoveredSocket();
+	if (SocketBeingDragged != nullptr &&
+		HoveredSocket != nullptr &&
+		HoveredSocket->GetFlowDirection() == NodeSocket::SocketFlow::Input &&
 		ImGui::GetIO().MouseReleased[0])
 	{
 		size_t OutSocketIndex = 0;
-		for (size_t i = 0; i < SocketLookingForConnection->GetParent()->Output.size(); i++)
+		for (size_t i = 0; i < SocketBeingDragged->GetParent()->Output.size(); i++)
 		{
-			if (SocketLookingForConnection->GetParent()->Output[i] == SocketLookingForConnection)
+			if (SocketBeingDragged->GetParent()->Output[i] == SocketBeingDragged)
 			{
 				OutSocketIndex = i;
 				break;
@@ -188,21 +190,21 @@ void NodeArea::MouseInputUpdate()
 		}
 
 		size_t InSocketIndex = 0;
-		for (size_t i = 0; i < SocketHovered->GetParent()->Input.size(); i++)
+		for (size_t i = 0; i < HoveredSocket->GetParent()->Input.size(); i++)
 		{
-			if (SocketHovered->GetParent()->Input[i] == SocketHovered)
+			if (HoveredSocket->GetParent()->Input[i] == HoveredSocket)
 			{
 				InSocketIndex = i;
 				break;
 			}
 		}
 
-		TryToConnect(SocketLookingForConnection->GetParent(), OutSocketIndex, SocketHovered->GetParent(), InSocketIndex);
-		SocketLookingForConnection = nullptr;
+		TryToConnect(SocketBeingDragged->GetParent(), OutSocketIndex, HoveredSocket->GetParent(), InSocketIndex);
+		SetSocketLookingForConnection(nullptr);
 	}
 	else if (ImGui::GetIO().MouseReleased[0] || SelectedNodes.size() > 1)
 	{
-		SocketLookingForConnection = nullptr;
+		SetSocketLookingForConnection(nullptr);
 	}
 
 	if (ImGui::GetIO().MouseWheel > 0)
@@ -239,7 +241,7 @@ void NodeArea::LeftMouseReleasedGroupCommentUpdate()
 void NodeArea::MouseInputUpdateNodes()
 {
 	HoveredNodeID = FEUUID();
-	SocketHovered = nullptr;
+	SetSocketHovered(nullptr);
 
 	for (size_t i = 0; i < Nodes.size(); i++)
 		Nodes[i]->SetIsHovered(false);
@@ -501,13 +503,13 @@ bool NodeArea::ShouldDragGrid()
 	if (IsMouseRegionSelectionActive())
 		return false;
 
-	if (SocketLookingForConnection != nullptr)
+	if (GetSocketLookingForConnection() != nullptr)
 		return false;
 
 	if (!SelectedNodes.empty())
 		return false;
 
-	if (SocketHovered != nullptr)
+	if (!IsNull(SocketHoveredID))
 		return false;
 
 	if (!SelectedRerouteNodes.empty())
@@ -535,7 +537,7 @@ void NodeArea::MouseDragging()
 
 	if (ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift))
 	{
-		SocketLookingForConnection = nullptr;
+		SetSocketLookingForConnection(nullptr);
 
 		if (abs(GetMouseDragDelta().x) > 1 || abs(GetMouseDragDelta().y) > 1)
 		{
@@ -626,7 +628,7 @@ void NodeArea::MouseDraggingNodesUpdate()
 	}
 	else
 	{
-		if (SocketLookingForConnection == nullptr && SocketHovered == nullptr)
+		if (GetSocketLookingForConnection() == nullptr && IsNull(SocketHoveredID))
 		{
 			for (size_t i = 0; i < SelectedNodes.size(); i++)
 			{
@@ -668,7 +670,7 @@ void NodeArea::MouseDraggingRerouteUpdate()
 	}
 	else
 	{
-		if (SocketLookingForConnection == nullptr && SocketHovered == nullptr)
+		if (GetSocketLookingForConnection() == nullptr && IsNull(SocketHoveredID))
 		{
 			for (size_t i = 0; i < SelectedRerouteNodes.size(); i++)
 			{
@@ -1017,7 +1019,32 @@ Node* NodeArea::GetHovered() const
 
 NodeSocket* NodeArea::GetHoveredSocket() const
 {
-	return SocketHovered;
+	if (IsNull(SocketHoveredID))
+		return nullptr;
+
+	return GetSocketByID(SocketHoveredNodeID, SocketHoveredID);
+}
+
+void NodeArea::SetSocketHovered(const NodeSocket* Socket)
+{
+	const bool bValid = Socket != nullptr && Socket->GetParent() != nullptr;
+	SocketHoveredNodeID = bValid ? Socket->GetParent()->GetID() : FEUUID();
+	SocketHoveredID = bValid ? Socket->GetID() : FEUUID();
+}
+
+NodeSocket* NodeArea::GetSocketLookingForConnection() const
+{
+	if (IsNull(SocketLookingForConnectionID))
+		return nullptr;
+
+	return GetSocketByID(SocketLookingForConnectionNodeID, SocketLookingForConnectionID);
+}
+
+void NodeArea::SetSocketLookingForConnection(const NodeSocket* Socket)
+{
+	const bool bValid = Socket != nullptr && Socket->GetParent() != nullptr;
+	SocketLookingForConnectionNodeID = bValid ? Socket->GetParent()->GetID() : FEUUID();
+	SocketLookingForConnectionID = bValid ? Socket->GetID() : FEUUID();
 }
 
 std::vector<Node*> NodeArea::GetSelected()
@@ -1286,7 +1313,7 @@ void NodeArea::InputUpdateNode(Node* Node)
 		}
 	}
 
-	if (SocketHovered == nullptr)
+	if (IsNull(SocketHoveredID))
 	{
 		for (size_t i = 0; i < Node->Input.size(); i++)
 		{
@@ -1313,11 +1340,11 @@ void NodeArea::InputUpdateSocket(NodeSocket* Socket)
 		MouseCursorPosition.y >= SocketPosition.y - GetNodeSocketSize() &&
 		MouseCursorPosition.y <= SocketPosition.y + GetNodeSocketSize())
 	{
-		SocketHovered = Socket;
+		SetSocketHovered(Socket);
 	}
 
-	if (SocketHovered == Socket && ImGui::GetIO().MouseClicked[0] && Socket->GetFlowDirection() == NodeSocket::SocketFlow::Output)
-		SocketLookingForConnection = Socket;
+	if (SocketHoveredID == Socket->GetID() && ImGui::GetIO().MouseClicked[0] && Socket->GetFlowDirection() == NodeSocket::SocketFlow::Output)
+		SetSocketLookingForConnection(Socket);
 }
 
 void NodeArea::InputUpdateReroute(RerouteNode* Reroute)

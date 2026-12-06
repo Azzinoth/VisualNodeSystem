@@ -518,11 +518,11 @@ void NodeArea::RemoveStaleSelectionAndHoverReferences()
 			RerouteNodeHovered = nullptr;
 	}
 
-	if (SocketHovered != nullptr && SocketHovered->GetParent() != nullptr && SocketHovered->GetParent()->GetParentArea() != this)
-		SocketHovered = nullptr;
+	if (!IsNull(SocketHoveredID) && GetHoveredSocket() == nullptr)
+		SetSocketHovered(nullptr);
 
-	if (SocketLookingForConnection != nullptr && SocketLookingForConnection->GetParent() != nullptr && SocketLookingForConnection->GetParent()->GetParentArea() != this)
-		SocketLookingForConnection = nullptr;
+	if (!IsNull(SocketLookingForConnectionID) && GetSocketLookingForConnection() == nullptr)
+		SetSocketLookingForConnection(nullptr);
 
 #ifdef VISUAL_NODE_SYSTEM_BUILD_EXECUTION_FLOW_NODES
 	for (size_t i = 0; i < LastExecutedNodes.size(); i++)

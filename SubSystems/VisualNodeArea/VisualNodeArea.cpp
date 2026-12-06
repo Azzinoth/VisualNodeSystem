@@ -146,8 +146,8 @@ void NodeArea::Clear()
 	RenderOffset = ImVec2(0, 0);
 	NodeAreaWindow = nullptr;
 	
-	SocketLookingForConnection = nullptr;
-	SocketHovered = nullptr;
+	SetSocketLookingForConnection(nullptr);
+	SetSocketHovered(nullptr);
 
 	MouseSelectRegionMin = ImVec2(FLT_MAX, FLT_MAX);
 	MouseSelectRegionMax = ImVec2(FLT_MAX, FLT_MAX);
