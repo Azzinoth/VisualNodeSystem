@@ -18,6 +18,10 @@ option(VISUAL_NODE_SYSTEM_BUILD_EXECUTION_FLOW_NODES "Build the Visual Node Syst
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if(MSVC)
+    if(VISUAL_NODE_SYSTEM_BUILD_SHARED_LIBS AND VISUAL_NODE_SYSTEM_USE_STATIC_RUNTIME)
+        message(WARNING "VisualNodeSystem is built as a shared library with the static runtime (/MT). The library and the application then have separate C runtimes. That can cause problems. Set VISUAL_NODE_SYSTEM_USE_STATIC_RUNTIME OFF and build the application with the dynamic runtime (/MD).")
+    endif()
+
     if(VISUAL_NODE_SYSTEM_USE_STATIC_RUNTIME)
         set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /MTd")
         set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /MT")

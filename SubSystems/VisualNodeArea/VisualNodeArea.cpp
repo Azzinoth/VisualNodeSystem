@@ -1095,24 +1095,9 @@ bool NodeArea::SetExecutionEntryNodeByID(const FEUUID& NewEntryNodeID)
 
 bool NodeArea::ExecuteNodeNetwork()
 {
-	// Clear this area and every area reachable from it through sub-area ownership and link connections.
-	std::vector<NodeArea*> ToVisit = { this };
-	std::vector<NodeArea*> Visited;
-	for (size_t i = 0; i < ToVisit.size(); i++)
-	{
-		NodeArea* CurrentArea = ToVisit[i];
-		if (CurrentArea == nullptr || NODE_SYSTEM.IsInAListOfAreas(CurrentArea, Visited))
-			continue;
-
-		Visited.push_back(CurrentArea);
-		CurrentArea->LastExecutedNodes.clear();
-
-		std::vector<NodeArea*> Children = CurrentArea->GetImediateChildren();
-		ToVisit.insert(ToVisit.end(), Children.begin(), Children.end());
-
-		std::vector<NodeArea*> DownstreamAreas = NODE_SYSTEM.GetImmediateDownstreamAreas(CurrentArea->GetID());
-		ToVisit.insert(ToVisit.end(), DownstreamAreas.begin(), DownstreamAreas.end());
-	}
+	std::vector<NodeArea*> AreasToClear = GetAreasReachableByExecution();
+	for (size_t i = 0; i < AreasToClear.size(); i++)
+		AreasToClear[i]->LastExecutedNodes.clear();
 
 	Node* EntryNode = GetExecutionEntryNode();
 	if (EntryNode == nullptr)
@@ -1122,6 +1107,29 @@ bool NodeArea::ExecuteNodeNetwork()
 
 	// Execution that came close to the end of the stack was stopped before it finished.
 	return !NODE_SYSTEM.bExecutionStoppedByStackLimit;
+}
+
+std::vector<NodeArea*> NodeArea::GetAreasReachableByExecution()
+{
+	// This area and every area reachable from it through sub-area ownership and link connections.
+	std::vector<NodeArea*> Result;
+	std::vector<NodeArea*> ToVisit = { this };
+	for (size_t i = 0; i < ToVisit.size(); i++)
+	{
+		NodeArea* CurrentArea = ToVisit[i];
+		if (CurrentArea == nullptr || NODE_SYSTEM.IsInAListOfAreas(CurrentArea, Result))
+			continue;
+
+		Result.push_back(CurrentArea);
+
+		std::vector<NodeArea*> Children = CurrentArea->GetImediateChildren();
+		ToVisit.insert(ToVisit.end(), Children.begin(), Children.end());
+
+		std::vector<NodeArea*> DownstreamAreas = NODE_SYSTEM.GetImmediateDownstreamAreas(CurrentArea->GetID());
+		ToVisit.insert(ToVisit.end(), DownstreamAreas.begin(), DownstreamAreas.end());
+	}
+
+	return Result;
 }
 
 std::vector<Node*> NodeArea::GetLastExecutedNodes() const

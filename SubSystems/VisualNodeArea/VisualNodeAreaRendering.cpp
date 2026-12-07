@@ -1197,9 +1197,16 @@ void NodeArea::RenderDefaultMainContextMenu()
 
 		if (ImGui::MenuItem("Delete Selected Nodes"))
 		{
+			std::vector<FEUUID> NodeIDsToDelete;
 			for (size_t i = 0; i < SelectedList.size(); i++)
-				Delete(SelectedList[i]);
-			
+			{
+				if (SelectedList[i] != nullptr)
+					NodeIDsToDelete.push_back(SelectedList[i]->GetID());
+			}
+
+			for (size_t i = 0; i < NodeIDsToDelete.size(); i++)
+				Delete(GetNodeByID(NodeIDsToDelete[i]));
+
 			UnSelectAll();
 		}
 	}

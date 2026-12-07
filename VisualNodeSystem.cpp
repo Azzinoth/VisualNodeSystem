@@ -945,9 +945,7 @@ std::unordered_map<FEUUID, std::vector<Node*>> NodeSystem::GetLastExecutedNodes(
 		if (StartingArea == nullptr)
 			return Result;
 
-		std::vector<NodeArea*> AreasToCheck = { StartingArea };
-		std::vector<NodeArea*> AllDownstreamAreas = NODE_SYSTEM.GetAllDownstreamAreas(StartingAreaID);
-		AreasToCheck.insert(AreasToCheck.end(), AllDownstreamAreas.begin(), AllDownstreamAreas.end());
+		std::vector<NodeArea*> AreasToCheck = StartingArea->GetAreasReachableByExecution();
 		for (size_t i = 0; i < AreasToCheck.size(); i++)
 		{
 			std::vector<Node*> ExecutedNodes = AreasToCheck[i]->GetLastExecutedNodes();

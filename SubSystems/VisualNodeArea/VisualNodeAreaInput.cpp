@@ -911,8 +911,13 @@ void NodeArea::DeleteSelectedThatCouldBeCopied()
 {
 	// Only nodes that may be copied may also be cut, otherwise the text would not contain what we just removed.
 	const std::vector<Node*> NodesToCut = GetSelectedNodesThatCouldBeCopied();
+	// Deleting one node can delete another node of the list, for example the partner of a LinkNode.
+	std::vector<FEUUID> NodeIDsToCut;
 	for (size_t i = 0; i < NodesToCut.size(); i++)
-		Delete(NodesToCut[i]);
+		NodeIDsToCut.push_back(NodesToCut[i]->GetID());
+
+	for (size_t i = 0; i < NodeIDsToCut.size(); i++)
+		Delete(GetNodeByID(NodeIDsToCut[i]));
 
 	for (size_t i = 0; i < SelectedGroupComments.size(); i++)
 	{
@@ -957,7 +962,7 @@ bool NodeArea::PasteFromText(const std::string& Text)
 	}
 
 	for (size_t i = 0; i < NewNodeArea->GroupComments.size(); i++)
-		NewNodeArea->GroupComments[i]->SetPosition(NewNodeArea->GroupComments[i]->GetPosition() + Shift);
+		NewNodeArea->GroupComments[i]->Position += Shift;
 	// ***************** Place new nodes in center of a view space END *****************
 
 	// Snapshot target sizes before the copy. If not we can get size_t(-1).

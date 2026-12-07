@@ -368,6 +368,7 @@ namespace VisNodeSys
 #ifdef VISUAL_NODE_SYSTEM_BUILD_EXECUTION_FLOW_NODES
 		FEUUID ExecutionEntryNodeID;
 		std::vector<Node*> LastExecutedNodes;
+		std::vector<NodeArea*> GetAreasReachableByExecution();
 #endif
 
 		FEUUID HoveredNodeID;

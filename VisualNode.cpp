@@ -452,19 +452,22 @@ bool Node::FromJson(const Json::Value& Json)
 void Node::UpdateClientRegion()
 {
 	float LongestInputSocketTextW = 0.0f;
-	for (size_t i = 0; i < Input.size(); i++)
-	{
-		const ImVec2 TextSize = ImGui::CalcTextSize(Input[i]->GetName().c_str());
-		if (TextSize.x > LongestInputSocketTextW)
-			LongestInputSocketTextW = TextSize.x;
-	}
-
 	float LongestOutputSocketTextW = 0.0f;
-	for (size_t i = 0; i < Output.size(); i++)
+	if (ImGui::GetCurrentContext() != nullptr && ImGui::GetFont() != nullptr)
 	{
-		const ImVec2 TextSize = ImGui::CalcTextSize(Output[i]->GetName().c_str());
-		if (TextSize.x > LongestOutputSocketTextW)
-			LongestOutputSocketTextW = TextSize.x;
+		for (size_t i = 0; i < Input.size(); i++)
+		{
+			const ImVec2 TextSize = ImGui::CalcTextSize(Input[i]->GetName().c_str());
+			if (TextSize.x > LongestInputSocketTextW)
+				LongestInputSocketTextW = TextSize.x;
+		}
+
+		for (size_t i = 0; i < Output.size(); i++)
+		{
+			const ImVec2 TextSize = ImGui::CalcTextSize(Output[i]->GetName().c_str());
+			if (TextSize.x > LongestOutputSocketTextW)
+				LongestOutputSocketTextW = TextSize.x;
+		}
 	}
 
 	ClientRegionMin.x = LeftTop.x + NODE_SOCKET_SIZE * 5.0f + LongestInputSocketTextW + 2.0f;

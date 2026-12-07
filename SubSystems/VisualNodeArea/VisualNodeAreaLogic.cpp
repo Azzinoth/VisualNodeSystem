@@ -363,11 +363,11 @@ bool NodeArea::Delete(const Node* NodeToDelete)
 	if (NodeToDelete == nullptr)
 		return false;
 
-	if (!NodeToDelete->bCouldBeDestroyedByUser)
-		return false;
-
 	int Index = GetNodeIndex(NodeToDelete);
 	if (Index == -1)
+		return false;
+
+	if (!NodeToDelete->bCouldBeDestroyedByUser)
 		return false;
 
 	UnSelect(NodeToDelete);
