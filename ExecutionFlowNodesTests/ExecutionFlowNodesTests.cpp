@@ -1682,3 +1682,95 @@ TEST(ExecutionFlowNodesTests, WhileLoopNode_EndlessRingInBody_LoopEndsAfterStack
 
 	NODE_SYSTEM.Clear();
 }
+
+static EventCountingNode* AddEventListener(NodeArea* Area, const std::string& SocketType)
+{
+	EventCountingNode* Listener = new EventCountingNode();
+	Listener->AddSocket(new NodeSocket(Listener, SocketType, "in", NodeSocket::SocketFlow::Input));
+	Area->AddNode(Listener);
+
+	return Listener;
+}
+
+// Connects two readers to the value output of the node and, for a variable node, one node to its EXECUTE output, then changes the value with SetData.
+template<typename NodeType, typename ValueType>
+static void CheckUpdateAfterSetData(const std::string& SocketType, const bool bIsVariable, const ValueType NewValue)
+{
+	SCOPED_TRACE(SocketType + (bIsVariable ? " variable node" : " literal node"));
+
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	NodeType* Source = new NodeType();
+	ASSERT_TRUE(LocalNodeArea->AddNode(Source));
+
+	// A variable node has its EXECUTE output first and its value output second, a literal node has only the value output.
+	const size_t ValueOutputIndex = bIsVariable ? 1 : 0;
+	EventCountingNode* FirstReader = AddEventListener(LocalNodeArea, SocketType);
+	EventCountingNode* SecondReader = AddEventListener(LocalNodeArea, SocketType);
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(Source, ValueOutputIndex, FirstReader, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(Source, ValueOutputIndex, SecondReader, 0));
+
+	EventCountingNode* NextInExecutionFlow = nullptr;
+	if (bIsVariable)
+	{
+		NextInExecutionFlow = AddEventListener(LocalNodeArea, "EXECUTE");
+		ASSERT_TRUE(LocalNodeArea->TryToConnect(Source, 0, NextInExecutionFlow, 0));
+	}
+
+	Source->SetData(NewValue);
+
+	EXPECT_EQ(Source->GetData(), NewValue);
+	EXPECT_EQ(FirstReader->GetUpdateCount(), 1);
+	EXPECT_EQ(SecondReader->GetUpdateCount(), 1);
+	if (NextInExecutionFlow != nullptr)
+	{
+		EXPECT_EQ(NextInExecutionFlow->GetUpdateCount(), 0);
+		EXPECT_EQ(NextInExecutionFlow->GetExecuteCount(), 0);
+	}
+
+	NODE_SYSTEM.Clear();
+}
+
+// A value that is changed with SetData is announced with UPDATE to every reader of the value output, and never through the EXECUTE output.
+TEST(ExecutionFlowNodesTests, VariableNodes_SetData_SendsUpdateToEveryReaderOfValueOutput)
+{
+	CheckUpdateAfterSetData<IntegerVariableNode, int>("INT", true, 5);
+	CheckUpdateAfterSetData<FloatVariableNode, float>("FLOAT", true, 2.5f);
+	CheckUpdateAfterSetData<Vec2VariableNode, glm::vec2>("VEC2", true, glm::vec2(1.0f, 2.0f));
+	CheckUpdateAfterSetData<Vec3VariableNode, glm::vec3>("VEC3", true, glm::vec3(1.0f, 2.0f, 3.0f));
+	CheckUpdateAfterSetData<Vec4VariableNode, glm::vec4>("VEC4", true, glm::vec4(1.0f, 2.0f, 3.0f, 4.0f));
+	CheckUpdateAfterSetData<BoolVariableNode, bool>("BOOL", true, true);
+	CheckUpdateAfterSetData<BoolVec2VariableNode, glm::bvec2>("BVEC2", true, glm::bvec2(true, false));
+	CheckUpdateAfterSetData<BoolVec3VariableNode, glm::bvec3>("BVEC3", true, glm::bvec3(true, false, true));
+	CheckUpdateAfterSetData<BoolVec4VariableNode, glm::bvec4>("BVEC4", true, glm::bvec4(true, false, true, true));
+}
+
+TEST(ExecutionFlowNodesTests, LiteralNodes_SetData_SendsUpdateToEveryReader)
+{
+	CheckUpdateAfterSetData<IntegerLiteralNode, int>("INT", false, 5);
+	CheckUpdateAfterSetData<FloatLiteralNode, float>("FLOAT", false, 2.5f);
+	CheckUpdateAfterSetData<Vec2LiteralNode, glm::vec2>("VEC2", false, glm::vec2(1.0f, 2.0f));
+	CheckUpdateAfterSetData<Vec3LiteralNode, glm::vec3>("VEC3", false, glm::vec3(1.0f, 2.0f, 3.0f));
+	CheckUpdateAfterSetData<Vec4LiteralNode, glm::vec4>("VEC4", false, glm::vec4(1.0f, 2.0f, 3.0f, 4.0f));
+	CheckUpdateAfterSetData<BoolLiteralNode, bool>("BOOL", false, true);
+	CheckUpdateAfterSetData<BoolVec2LiteralNode, glm::bvec2>("BVEC2", false, glm::bvec2(true, false));
+	CheckUpdateAfterSetData<BoolVec3LiteralNode, glm::bvec3>("BVEC3", false, glm::bvec3(true, false, true));
+	CheckUpdateAfterSetData<BoolVec4LiteralNode, glm::bvec4>("BVEC4", false, glm::bvec4(true, false, true, true));
+}
+
+// A node that is not in an area has nobody to tell, SetData only keeps the value.
+TEST(ExecutionFlowNodesTests, VariableAndLiteralNodes_SetData_NodeNotInArea_KeepsValue)
+{
+	IntegerVariableNode* Variable = new IntegerVariableNode();
+	Variable->SetData(7);
+	EXPECT_EQ(Variable->GetData(), 7);
+	delete Variable;
+
+	BoolLiteralNode* Literal = new BoolLiteralNode();
+	Literal->SetData(true);
+	EXPECT_TRUE(Literal->GetData());
+	delete Literal;
+}

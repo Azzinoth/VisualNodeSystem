@@ -553,6 +553,227 @@ TEST(NodeAreaEventSystemTests, PropagateUpdate_NodeDeletesCallerOnUpdate_IsSafe)
 	NODE_SYSTEM.Clear();
 }
 
+// TriggerSocketEvent without a target socket triggers the event on every socket that is connected to the caller socket.
+TEST(NodeAreaEventSystemTests, TriggerSocketEvent_WithoutTarget_TriggersEverySocketConnectedToCaller)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	EventCountingNode* UpstreamNode = new EventCountingNode();
+	UpstreamNode->AddSocket(new NodeSocket(UpstreamNode, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(LocalNodeArea->AddNode(UpstreamNode));
+
+	EventCountingNode* CallerNode = new EventCountingNode();
+	NodeSocket* CallerInput = new NodeSocket(CallerNode, "T", "in", NodeSocket::SocketFlow::Input);
+	NodeSocket* CallerFirstOutput = new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output);
+	NodeSocket* CallerSecondOutput = new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output);
+	CallerNode->AddSocket(CallerInput);
+	CallerNode->AddSocket(CallerFirstOutput);
+	CallerNode->AddSocket(CallerSecondOutput);
+	ASSERT_TRUE(LocalNodeArea->AddNode(CallerNode));
+
+	EventCountingNode* FirstConsumer = new EventCountingNode();
+	FirstConsumer->AddSocket(new NodeSocket(FirstConsumer, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstConsumer));
+
+	EventCountingNode* SecondConsumer = new EventCountingNode();
+	SecondConsumer->AddSocket(new NodeSocket(SecondConsumer, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondConsumer));
+
+	EventCountingNode* ConsumerOfSecondOutput = new EventCountingNode();
+	ConsumerOfSecondOutput->AddSocket(new NodeSocket(ConsumerOfSecondOutput, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(ConsumerOfSecondOutput));
+
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(UpstreamNode, 0, CallerNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, FirstConsumer, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, SecondConsumer, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 1, ConsumerOfSecondOutput, 0));
+
+	// Only the sockets connected to the first output are triggered.
+	EXPECT_TRUE(LocalNodeArea->TriggerSocketEvent(CallerFirstOutput, UPDATE));
+	EXPECT_EQ(FirstConsumer->GetUpdateCount(), 1);
+	EXPECT_EQ(SecondConsumer->GetUpdateCount(), 1);
+	EXPECT_EQ(ConsumerOfSecondOutput->GetUpdateCount(), 0);
+	EXPECT_EQ(UpstreamNode->GetUpdateCount(), 0);
+	EXPECT_EQ(CallerNode->GetUpdateCount(), 0);
+
+	EXPECT_TRUE(LocalNodeArea->TriggerSocketEvent(CallerFirstOutput, EXECUTE));
+	EXPECT_EQ(FirstConsumer->GetExecuteCount(), 1);
+	EXPECT_EQ(SecondConsumer->GetExecuteCount(), 1);
+	EXPECT_EQ(ConsumerOfSecondOutput->GetExecuteCount(), 0);
+
+	// An input socket as the caller triggers the node on the other side of its connection.
+	EXPECT_TRUE(LocalNodeArea->TriggerSocketEvent(CallerInput, UPDATE));
+	EXPECT_EQ(UpstreamNode->GetUpdateCount(), 1);
+	EXPECT_EQ(FirstConsumer->GetUpdateCount(), 1);
+	EXPECT_EQ(CallerNode->GetUpdateCount(), 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, TriggerSocketEvent_WithoutTarget_Reject_InvalidCallerOrEvent)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* OtherNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+	ASSERT_NE(OtherNodeArea, nullptr);
+
+	EventCountingNode* CallerNode = new EventCountingNode();
+	NodeSocket* CallerOutput = new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output);
+	CallerNode->AddSocket(CallerOutput);
+	ASSERT_TRUE(LocalNodeArea->AddNode(CallerNode));
+
+	// Nothing is connected, so there is nothing to refuse.
+	EXPECT_TRUE(LocalNodeArea->TriggerSocketEvent(CallerOutput, UPDATE));
+
+	EventCountingNode* Consumer = new EventCountingNode();
+	Consumer->AddSocket(new NodeSocket(Consumer, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(Consumer));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, Consumer, 0));
+	Consumer->ResetCounters();
+
+	EXPECT_FALSE(LocalNodeArea->TriggerSocketEvent(nullptr, UPDATE));
+	// The caller socket belongs to a node of another area.
+	EXPECT_FALSE(OtherNodeArea->TriggerSocketEvent(CallerOutput, UPDATE));
+	// Only UPDATE and EXECUTE can be triggered.
+	EXPECT_FALSE(LocalNodeArea->TriggerSocketEvent(CallerOutput, CONNECTED));
+	EXPECT_FALSE(LocalNodeArea->TriggerSocketEvent(CallerOutput, DISCONNECTED));
+	EXPECT_FALSE(LocalNodeArea->TriggerSocketEvent(CallerOutput, DESTRUCTION));
+
+	EXPECT_EQ(Consumer->GetUpdateCount(), 0);
+	EXPECT_EQ(Consumer->GetExecuteCount(), 0);
+	EXPECT_EQ(Consumer->GetConnectedCount(), 0);
+	EXPECT_EQ(Consumer->GetDisconnectedCount(), 0);
+	EXPECT_EQ(Consumer->GetDestructionCount(), 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, TriggerSocketEvent_WithoutTarget_NodeDeletesAnotherConsumerOnUpdate_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	EventCountingNode* CallerNode = new EventCountingNode();
+	NodeSocket* CallerOutput = new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output);
+	CallerNode->AddSocket(CallerOutput);
+	ASSERT_TRUE(LocalNodeArea->AddNode(CallerNode));
+
+	UpdateDeletingNode* DeletingNode = new UpdateDeletingNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(DeletingNode));
+
+	EventCountingNode* DeletedNode = new EventCountingNode();
+	DeletedNode->AddSocket(new NodeSocket(DeletedNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(DeletedNode));
+	const FEUUID DeletedNodeID = DeletedNode->GetID();
+	DeletingNode->NodeToDeleteID = DeletedNodeID;
+
+	EventCountingNode* PassiveNode = new EventCountingNode();
+	PassiveNode->AddSocket(new NodeSocket(PassiveNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(PassiveNode));
+
+	// The first consumer deletes the second one before the second one is triggered.
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, DeletingNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, DeletedNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, PassiveNode, 0));
+
+	PassiveNode->ResetCounters();
+	EXPECT_TRUE(LocalNodeArea->TriggerSocketEvent(CallerOutput, UPDATE));
+
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(DeletedNodeID), nullptr);
+	EXPECT_EQ(PassiveNode->GetUpdateCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, TriggerSocketEvent_WithoutTarget_NodeDeletesCallerOnUpdate_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	EventCountingNode* CallerNode = new EventCountingNode();
+	NodeSocket* CallerOutput = new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output);
+	CallerNode->AddSocket(CallerOutput);
+	ASSERT_TRUE(LocalNodeArea->AddNode(CallerNode));
+	const FEUUID CallerNodeID = CallerNode->GetID();
+
+	UpdateDeletingNode* DeletingNode = new UpdateDeletingNode();
+	DeletingNode->NodeToDeleteID = CallerNodeID;
+	ASSERT_TRUE(LocalNodeArea->AddNode(DeletingNode));
+
+	EventCountingNode* PassiveNode = new EventCountingNode();
+	PassiveNode->AddSocket(new NodeSocket(PassiveNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(PassiveNode));
+
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, DeletingNode, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, PassiveNode, 0));
+
+	PassiveNode->ResetCounters();
+	EXPECT_TRUE(LocalNodeArea->TriggerSocketEvent(CallerOutput, UPDATE));
+
+	// The caller and its connections are gone, so the second consumer is not triggered.
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(CallerNodeID), nullptr);
+	EXPECT_EQ(PassiveNode->GetUpdateCount(), 0);
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+// All sockets connected to the caller are triggered in one run, so a stack limit stop behind the first of them holds for the rest.
+TEST(NodeAreaEventSystemTests, TriggerSocketEvent_WithoutTarget_StackLimitStopBehindFirstSocket_IsKeptForTheRest)
+{
+	size_t TotalStackSize = 0;
+	size_t RemainingStackSize = 0;
+	if (!NODE_CORE.GetStackInformation(TotalStackSize, RemainingStackSize))
+		GTEST_SKIP() << "Stack size can not be measured on this platform.";
+
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	EventCountingNode* CallerNode = new EventCountingNode();
+	NodeSocket* CallerOutput = new NodeSocket(CallerNode, "T", "out", NodeSocket::SocketFlow::Output);
+	CallerNode->AddSocket(CallerOutput);
+	ASSERT_TRUE(LocalNodeArea->AddNode(CallerNode));
+
+	// Two nodes that pass an UPDATE on to each other never stop by themselves.
+	UpdateRelayingNode* FirstRelay = new UpdateRelayingNode();
+	UpdateRelayingNode* SecondRelay = new UpdateRelayingNode();
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstRelay));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondRelay));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(FirstRelay, 0, SecondRelay, 0));
+
+	EventCountingNode* ReaderNode = new EventCountingNode();
+	ReaderNode->AddSocket(new NodeSocket(ReaderNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(ReaderNode));
+
+	// The endless pair is connected first, the reader second.
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, FirstRelay, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(CallerNode, 0, ReaderNode, 0));
+
+	EXPECT_FALSE(LocalNodeArea->TriggerSocketEvent(CallerOutput, UPDATE));
+	EXPECT_TRUE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	EXPECT_GT(FirstRelay->UpdateCount, 2);
+	EXPECT_EQ(ReaderNode->GetUpdateCount(), 0);
+
+	// Without the endless pair it is a new run: the reader is triggered and the run is not reported as stopped.
+	ASSERT_TRUE(LocalNodeArea->TryToDisconnect(CallerNode, 0, FirstRelay, 0));
+	EXPECT_TRUE(LocalNodeArea->TriggerSocketEvent(CallerOutput, UPDATE));
+	EXPECT_FALSE(NODE_SYSTEM.WasLastExecutionStoppedByStackLimit());
+	EXPECT_EQ(ReaderNode->GetUpdateCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(NodeAreaEventSystemTests, Node_CanConnect_Functionality)
 {
 	NODE_SYSTEM.Clear();
