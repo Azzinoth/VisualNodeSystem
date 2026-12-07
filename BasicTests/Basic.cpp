@@ -44,13 +44,24 @@ TEST(Basic, NodeArea_TryToConnect_CheckProperFailures)
 
 	Node* SomeNode = new Node();
 	ASSERT_NE(SomeNode, nullptr);
+	SomeNode->AddSocket(new NodeSocket(SomeNode, "TYPE_A", "in", NodeSocket::SocketFlow::Input));
+	SomeNode->AddSocket(new NodeSocket(SomeNode, "TYPE_A", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SomeNode));
 
 	ASSERT_FALSE(LocalNodeArea->TryToConnect(nullptr, 0, nullptr, 0));
 	ASSERT_FALSE(LocalNodeArea->TryToConnect(nullptr, 0, SomeNode, 0));
 	ASSERT_FALSE(LocalNodeArea->TryToConnect(SomeNode, 0, nullptr, 0));
 
+	// A node can not connect to itself.
 	ASSERT_FALSE(LocalNodeArea->TryToConnect(SomeNode, 0, SomeNode, 0));
 	ASSERT_FALSE(LocalNodeArea->TryToConnect(SomeNode, -1, SomeNode, -1));
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+
+	// The same sockets connect to another node.
+	Node* OtherNode = new Node();
+	OtherNode->AddSocket(new NodeSocket(OtherNode, "TYPE_A", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(OtherNode));
+	EXPECT_TRUE(LocalNodeArea->TryToConnect(SomeNode, 0, OtherNode, 0));
 
 	NODE_SYSTEM.Clear();
 }

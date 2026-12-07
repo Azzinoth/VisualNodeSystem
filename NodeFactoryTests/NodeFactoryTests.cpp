@@ -126,7 +126,7 @@ TEST(NodeFactory, IncorrectRegistration)
 	);
 	ASSERT_FALSE(Result);
 
-	Result = NODE_FACTORY.RegisterNodeType("CustomNode",
+	Result = NODE_FACTORY.RegisterNodeType("IncorrectRegistration_NullConstructor",
 		nullptr,
 		[](const Node& CurrentNode) -> Node* {
 			const CustomNode& NodeToCopy = static_cast<const CustomNode&>(CurrentNode);
@@ -134,18 +134,21 @@ TEST(NodeFactory, IncorrectRegistration)
 		}
 	);
 	ASSERT_FALSE(Result);
+	EXPECT_EQ(NODE_FACTORY.CreateNode("IncorrectRegistration_NullConstructor"), nullptr);
 
-	Result = NODE_FACTORY.RegisterNodeType("CustomNode",
+	Result = NODE_FACTORY.RegisterNodeType("IncorrectRegistration_NullCopyConstructor",
 		[]() -> Node* {
 			return new CustomNode();
 		},
 		nullptr
 	);
 	ASSERT_FALSE(Result);
+	EXPECT_EQ(NODE_FACTORY.CreateNode("IncorrectRegistration_NullCopyConstructor"), nullptr);
 
-	Result = NODE_FACTORY.RegisterNodeType("CustomNode",
+	Result = NODE_FACTORY.RegisterNodeType("IncorrectRegistration_BothNull",
 		nullptr,
 		nullptr
 	);
 	ASSERT_FALSE(Result);
+	EXPECT_EQ(NODE_FACTORY.CreateNode("IncorrectRegistration_BothNull"), nullptr);
 }

@@ -688,3 +688,83 @@ TEST(GroupComment, MoveGroupComment_IdenticalRectComments_ZeroDeltaMove_Terminat
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(GroupComment, PasteFromText_NestedCommentsWithContents_MovesEveryElementOnce)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* SourceArea = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(SourceArea, nullptr);
+	ASSERT_NE(TargetArea, nullptr);
+
+	GroupComment* OuterComment = new GroupComment();
+	OuterComment->SetCaption("Outer");
+	OuterComment->SetSize(ImVec2(500.0f, 500.0f));
+	ASSERT_TRUE(SourceArea->AddGroupComment(OuterComment));
+
+	GroupComment* InnerComment = new GroupComment();
+	InnerComment->SetCaption("Inner");
+	InnerComment->SetPosition(ImVec2(300.0f, 300.0f));
+	InnerComment->SetSize(ImVec2(150.0f, 150.0f));
+	ASSERT_TRUE(SourceArea->AddGroupComment(InnerComment));
+
+	Node* NodeInOuter = new Node();
+	NodeInOuter->SetName("InOuter");
+	NodeInOuter->SetPosition(ImVec2(50.0f, 50.0f));
+	NodeInOuter->SetSize(ImVec2(50.0f, 50.0f));
+	NodeInOuter->AddSocket(new NodeSocket(NodeInOuter, "TYPE_A", "Out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(SourceArea->AddNode(NodeInOuter));
+
+	Node* NodeInInner = new Node();
+	NodeInInner->SetName("InInner");
+	NodeInInner->SetPosition(ImVec2(320.0f, 320.0f));
+	NodeInInner->SetSize(ImVec2(50.0f, 50.0f));
+	NodeInInner->AddSocket(new NodeSocket(NodeInInner, "TYPE_A", "In", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(SourceArea->AddNode(NodeInInner));
+
+	ASSERT_TRUE(SourceArea->TryToConnect(NodeInOuter, 0, NodeInInner, 0));
+	ASSERT_NE(SourceArea->AddRerouteNodeToConnection(NodeInOuter, 0, NodeInInner, 0, 0, ImVec2(400.0f, 400.0f)), nullptr);
+
+	ASSERT_EQ(SourceArea->GetGroupCommentsInGroupComment(OuterComment).size(), 1);
+	ASSERT_EQ(SourceArea->GetNodesInGroupComment(OuterComment).size(), 2);
+	ASSERT_EQ(SourceArea->GetNodesInGroupComment(InnerComment).size(), 1);
+	ASSERT_EQ(SourceArea->GetRerouteNodesInGroupComment(InnerComment).size(), 1);
+
+	ASSERT_TRUE(SourceArea->AddSelected(OuterComment));
+	ASSERT_TRUE(SourceArea->AddSelected(InnerComment));
+	ASSERT_TRUE(SourceArea->AddSelected(NodeInOuter));
+	ASSERT_TRUE(SourceArea->AddSelected(NodeInInner));
+
+	ASSERT_TRUE(TargetArea->PasteFromText(SourceArea->CopySelectedToText()));
+	ASSERT_EQ(TargetArea->GetGroupCommentsByName("Outer").size(), 1);
+	ASSERT_EQ(TargetArea->GetGroupCommentsByName("Inner").size(), 1);
+	ASSERT_EQ(TargetArea->GetNodesByName("InOuter").size(), 1);
+	ASSERT_EQ(TargetArea->GetNodesByName("InInner").size(), 1);
+
+	GroupComment* PastedOuterComment = TargetArea->GetGroupCommentsByName("Outer")[0];
+	GroupComment* PastedInnerComment = TargetArea->GetGroupCommentsByName("Inner")[0];
+	Node* PastedNodeInOuter = TargetArea->GetNodesByName("InOuter")[0];
+	Node* PastedNodeInInner = TargetArea->GetNodesByName("InInner")[0];
+
+	const ImVec2 Shift = PastedOuterComment->GetPosition() - OuterComment->GetPosition();
+	ASSERT_NE(Shift, ImVec2(0.0f, 0.0f));
+
+	// Every pasted element has to be moved by the same shift, nested elements included.
+	EXPECT_EQ(PastedInnerComment->GetPosition() - InnerComment->GetPosition(), Shift);
+	EXPECT_EQ(PastedNodeInOuter->GetPosition() - NodeInOuter->GetPosition(), Shift);
+	EXPECT_EQ(PastedNodeInInner->GetPosition() - NodeInInner->GetPosition(), Shift);
+
+	const std::vector<std::pair<ImVec2, ImVec2>> OriginalSegments = SourceArea->GetConnectionSegments(NodeInOuter, 0, NodeInInner, 0);
+	const std::vector<std::pair<ImVec2, ImVec2>> PastedSegments = TargetArea->GetConnectionSegments(PastedNodeInOuter, 0, PastedNodeInInner, 0);
+	ASSERT_EQ(OriginalSegments.size(), 2);
+	ASSERT_EQ(PastedSegments.size(), 2);
+	EXPECT_EQ(PastedSegments[0].second - OriginalSegments[0].second, Shift);
+
+	EXPECT_EQ(TargetArea->GetGroupCommentsInGroupComment(PastedOuterComment).size(), 1);
+	EXPECT_EQ(TargetArea->GetNodesInGroupComment(PastedOuterComment).size(), 2);
+	EXPECT_EQ(TargetArea->GetNodesInGroupComment(PastedInnerComment).size(), 1);
+	EXPECT_EQ(TargetArea->GetRerouteNodesInGroupComment(PastedInnerComment).size(), 1);
+
+	NODE_SYSTEM.Clear();
+}

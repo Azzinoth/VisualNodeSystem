@@ -138,13 +138,13 @@ TEST(NodeAreaEventSystemTests, Node_Events)
 	LocalNodeArea->AddNodeEventCallback([&](Node* Node, NODE_EVENT EventType) {
 		if (EventType == NODE_EVENT::DESTROYED)
 		{
-			ASSERT_EQ(NodeToConnectTo->GetNodesConnectedToInput().size(), 0);
-			ASSERT_EQ(NodeToConnectFrom->GetNodesConnectedToOutput().size(), 0);
-
+			// Later events come while the area deletes its nodes, NodeToConnectTo and NodeToConnectFrom can be freed then.
 			if (bFirstCall)
 			{
-				ASSERT_EQ(Node->GetID(), NodesIDList[0]);
 				bFirstCall = false;
+				ASSERT_EQ(Node->GetID(), NodesIDList[0]);
+				ASSERT_EQ(NodeToConnectTo->GetNodesConnectedToInput().size(), 0);
+				ASSERT_EQ(NodeToConnectFrom->GetNodesConnectedToOutput().size(), 0);
 				bNodeDestroyedEventCalled = true;
 			}
 		}

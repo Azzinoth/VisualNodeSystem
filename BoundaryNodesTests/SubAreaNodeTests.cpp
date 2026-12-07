@@ -3151,3 +3151,57 @@ TEST(SubAreaNodeTests, NestedSubAreas_SavedSizeGrowsEvenlyWithDepth)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(SubAreaNodeTests, GetLastExecutedNodes_FromParentArea_IncludesOwnedAndLinkedAreas)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* ParentArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(ParentArea, nullptr);
+	ParentArea->SetSaveExecutedNodes(true);
+
+	BeginNode* Begin = new BeginNode();
+	ASSERT_TRUE(ParentArea->AddNode(Begin));
+	ASSERT_TRUE(ParentArea->SetExecutionEntryNode(Begin));
+
+	SubAreaNode* SubArea = NODE_SYSTEM.CreateSubAreaNode(ParentArea->GetID());
+	ASSERT_NE(SubArea, nullptr);
+	NodeArea* OwnedArea = SubArea->GetOwnedArea();
+	ASSERT_NE(OwnedArea, nullptr);
+	OwnedArea->SetSaveExecutedNodes(true);
+
+	IntegerVariableNode* NodeInOwnedArea = new IntegerVariableNode();
+	ASSERT_TRUE(OwnedArea->AddNode(NodeInOwnedArea));
+	ASSERT_TRUE(ParentArea->TryToConnect(Begin, 0, SubArea, 0));
+	ASSERT_TRUE(OwnedArea->TryToConnect(SubArea->GetSubAreaInputNode(), 0, NodeInOwnedArea, 0));
+
+	// Area that is linked from inside the owned area.
+	NodeArea* LinkedArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LinkedArea, nullptr);
+	LinkedArea->SetSaveExecutedNodes(true);
+
+	IntegerVariableNode* NodeInLinkedArea = new IntegerVariableNode();
+	ASSERT_TRUE(LinkedArea->AddNode(NodeInLinkedArea));
+
+	std::pair<FEUUID, FEUUID> LinkResult;
+	ASSERT_TRUE(NODE_SYSTEM.LinkNodeAreas(OwnedArea->GetID(), LinkedArea->GetID(), &LinkResult));
+	ASSERT_TRUE(OwnedArea->TryToConnect(NodeInOwnedArea, 0, OwnedArea->GetNodeByID(LinkResult.first), 0));
+	ASSERT_TRUE(LinkedArea->TryToConnect(LinkedArea->GetNodeByID(LinkResult.second), 0, NodeInLinkedArea, 0));
+
+	ASSERT_TRUE(ParentArea->ExecuteNodeNetwork());
+	ASSERT_EQ(ParentArea->GetLastExecutedNodes().size(), 2); // BeginNode, SubAreaNode
+	ASSERT_EQ(OwnedArea->GetLastExecutedNodes().size(), 3);  // SubAreaInputNode, NodeInOwnedArea, LinkNode
+	ASSERT_EQ(LinkedArea->GetLastExecutedNodes().size(), 2); // LinkNode, NodeInLinkedArea
+
+	std::unordered_map<FEUUID, std::vector<Node*>> ExecutedNodes = NODE_SYSTEM.GetLastExecutedNodes(ParentArea->GetID());
+	EXPECT_EQ(ExecutedNodes.size(), 3);
+	EXPECT_EQ(ExecutedNodes.count(ParentArea->GetID()), 1);
+	EXPECT_EQ(ExecutedNodes.count(OwnedArea->GetID()), 1);
+	EXPECT_EQ(ExecutedNodes.count(LinkedArea->GetID()), 1);
+
+	EXPECT_EQ(ExecutedNodes[ParentArea->GetID()], ParentArea->GetLastExecutedNodes());
+	EXPECT_EQ(ExecutedNodes[OwnedArea->GetID()], OwnedArea->GetLastExecutedNodes());
+	EXPECT_EQ(ExecutedNodes[LinkedArea->GetID()], LinkedArea->GetLastExecutedNodes());
+
+	NODE_SYSTEM.Clear();
+}
