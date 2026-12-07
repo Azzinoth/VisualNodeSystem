@@ -90,12 +90,7 @@ void Vec3VariableNode::Draw()
 	VectorData[2] = Data.z;
 
 	if (ImGui::DragFloat3("##Vector", VectorData, 0.1f, -FLT_MAX, FLT_MAX, "%.2f"))
-	{
-		Data = glm::vec3(VectorData[0], VectorData[1], VectorData[2]);
-
-		if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-			ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
-	}
+		SetData(glm::vec3(VectorData[0], VectorData[1], VectorData[2]));
 }
 
 void Vec3VariableNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType)
@@ -149,6 +144,6 @@ void Vec3VariableNode::SetData(glm::vec3 NewValue)
 {
 	Data = NewValue;
 
-	if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-		ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
+	if (ParentArea != nullptr && Output.size() > 1)
+		ParentArea->TriggerSocketEvent(Output[1], UPDATE);
 }

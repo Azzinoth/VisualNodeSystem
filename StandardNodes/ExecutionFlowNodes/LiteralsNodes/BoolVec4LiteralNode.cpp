@@ -115,4 +115,7 @@ glm::bvec4 BoolVec4LiteralNode::GetData() const
 void BoolVec4LiteralNode::SetData(glm::bvec4 NewValue)
 {
 	Data = NewValue;
+
+	if (ParentArea != nullptr && Output.size() > 0)
+		ParentArea->TriggerSocketEvent(Output[0], UPDATE);
 }

@@ -254,6 +254,8 @@ namespace VisNodeSys
 		void PropagateUpdateToConnectedNodes(const Node* CallerNode) const;
 
 		bool TriggerSocketEvent(NodeSocket* CallerNodeSocket, NodeSocket* TriggeredNodeSocket, NODE_SOCKET_EVENT EventType);
+		// Triggers the event on every socket that is connected to the caller socket.
+		bool TriggerSocketEvent(NodeSocket* CallerNodeSocket, NODE_SOCKET_EVENT EventType);
 		bool TriggerOrphanSocketEvent(Node* Node, NODE_SOCKET_EVENT EventType);
 
 		// *********************** Group Comments ************************

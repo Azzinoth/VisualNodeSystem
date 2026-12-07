@@ -85,10 +85,7 @@ void IntegerVariableNode::Draw()
 	ImGui::SetCursorScreenPos(ImVec2(XPosition, YPosition));
 	ImGui::SetNextItemWidth(100 * Zoom);
 	if (ImGui::InputInt("##Value", &Data))
-	{
-		if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-			ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
-	}
+		SetData(Data);
 }
 
 void IntegerVariableNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType)
@@ -142,6 +139,6 @@ void IntegerVariableNode::SetData(int NewData)
 {
 	Data = NewData;
 
-	if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-		ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
+	if (ParentArea != nullptr && Output.size() > 1)
+		ParentArea->TriggerSocketEvent(Output[1], UPDATE);
 }

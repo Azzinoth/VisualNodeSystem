@@ -92,12 +92,7 @@ void Vec4VariableNode::Draw()
 	VectorData[3] = Data.w;
 
 	if (ImGui::DragFloat4("##Vector", VectorData, 0.1f, -FLT_MAX, FLT_MAX, "%.2f"))
-	{
-		Data = glm::vec4(VectorData[0], VectorData[1], VectorData[2], VectorData[3]);
-
-		if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-			ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
-	}
+		SetData(glm::vec4(VectorData[0], VectorData[1], VectorData[2], VectorData[3]));
 }
 
 void Vec4VariableNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType)
@@ -151,6 +146,6 @@ void Vec4VariableNode::SetData(glm::vec4 NewValue)
 {
 	Data = NewValue;
 
-	if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-		ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
+	if (ParentArea != nullptr && Output.size() > 1)
+		ParentArea->TriggerSocketEvent(Output[1], UPDATE);
 }

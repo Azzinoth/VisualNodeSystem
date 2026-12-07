@@ -167,6 +167,6 @@ void BoolVec4VariableNode::SetData(glm::bvec4 NewValue)
 {
 	Data = NewValue;
 
-	if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-		ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
+	if (ParentArea != nullptr && Output.size() > 1)
+		ParentArea->TriggerSocketEvent(Output[1], UPDATE);
 }

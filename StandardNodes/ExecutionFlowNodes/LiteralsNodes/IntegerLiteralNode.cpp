@@ -80,10 +80,7 @@ void IntegerLiteralNode::Draw()
 	ImGui::SetCursorScreenPos(ImVec2(XPosition, YPosition));
 	ImGui::SetNextItemWidth(100 * Zoom);
 	if (ImGui::InputInt("##value", &Data))
-	{
-		if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-			ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
-	}
+		SetData(Data);
 }
 
 void IntegerLiteralNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType)
@@ -107,4 +104,7 @@ int IntegerLiteralNode::GetData() const
 void IntegerLiteralNode::SetData(int NewData)
 {
 	Data = NewData;
+
+	if (ParentArea != nullptr && Output.size() > 0)
+		ParentArea->TriggerSocketEvent(Output[0], UPDATE);
 }

@@ -83,7 +83,8 @@ void BoolVariableNode::Draw()
 	float YPosition = ImGui::GetCursorScreenPos().y + 45.0f * Zoom;
 
 	ImGui::SetCursorScreenPos(ImVec2(XPosition, YPosition));
-	ImGui::Checkbox("Value", &bData);
+	if (ImGui::Checkbox("Value", &bData))
+		SetData(bData);
 }
 
 void BoolVariableNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType)
@@ -136,6 +137,6 @@ void BoolVariableNode::SetData(bool NewValue)
 {
 	bData = NewValue;
 
-	if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-		ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
+	if (ParentArea != nullptr && Output.size() > 1)
+		ParentArea->TriggerSocketEvent(Output[1], UPDATE);
 }

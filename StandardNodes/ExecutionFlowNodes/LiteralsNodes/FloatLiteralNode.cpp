@@ -72,10 +72,7 @@ void FloatLiteralNode::Draw()
 	ImGui::SetCursorScreenPos(ImVec2(XPosition, YPosition));
 	ImGui::SetNextItemWidth(100.0f * Zoom);
 	if (ImGui::InputFloat("##value", &Data))
-	{
-		if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-			ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
-	}
+		SetData(Data);
 }
 
 void FloatLiteralNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType)
@@ -99,4 +96,7 @@ float FloatLiteralNode::GetData() const
 void FloatLiteralNode::SetData(float NewValue)
 {
 	Data = NewValue;
+
+	if (ParentArea != nullptr && Output.size() > 0)
+		ParentArea->TriggerSocketEvent(Output[0], UPDATE);
 }

@@ -73,7 +73,8 @@ void BoolLiteralNode::Draw()
 	float Zoom = ParentArea->GetZoomFactor();
 
 	ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x + 10.0f * Zoom, ImGui::GetCursorScreenPos().y + 45.0f * Zoom));
-	ImGui::Checkbox("Value", &bData);
+	if (ImGui::Checkbox("Value", &bData))
+		SetData(bData);
 }
 
 void BoolLiteralNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType)
@@ -97,4 +98,7 @@ bool BoolLiteralNode::GetData() const
 void BoolLiteralNode::SetData(bool NewValue)
 {
 	bData = NewValue;
+
+	if (ParentArea != nullptr && Output.size() > 0)
+		ParentArea->TriggerSocketEvent(Output[0], UPDATE);
 }

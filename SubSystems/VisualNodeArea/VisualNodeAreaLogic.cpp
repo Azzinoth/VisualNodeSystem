@@ -899,7 +899,42 @@ bool NodeArea::TriggerSocketEvent(NodeSocket* CallerNodeSocket, NodeSocket* Trig
 		LastExecutedNodes.push_back(TriggeredNodeSocket->GetParent());
 #endif
 	TriggeredNodeSocket->GetParent()->SocketEvent(TriggeredNodeSocket, CallerNodeSocket, EventType);
-	
+
+	return true;
+}
+
+bool NodeArea::TriggerSocketEvent(NodeSocket* CallerNodeSocket, NODE_SOCKET_EVENT EventType)
+{
+	if (CallerNodeSocket == nullptr || CallerNodeSocket->GetParent() == nullptr || CallerNodeSocket->GetParent()->GetParentArea() != this)
+		return false;
+
+	if (EventType != EXECUTE && EventType != UPDATE)
+		return false;
+
+	if (!NODE_SYSTEM.BeginExecutionEvent())
+		return false;
+
+	NodeSystem::ExecutionEventScope EventScope;
+
+	// An event handler may delete nodes and connections, so connections are kept by IDs and looked up before each event.
+	const FEUUID CallerSocketID = CallerNodeSocket->GetID();
+	std::vector<ConnectionRecord> Records;
+	const std::vector<Connection*> SocketConnections = GetAllConnections(CallerNodeSocket);
+	for (size_t i = 0; i < SocketConnections.size(); i++)
+		Records.push_back({ SocketConnections[i]->Out->GetParent()->GetID(), SocketConnections[i]->Out->GetID(), SocketConnections[i]->In->GetParent()->GetID(), SocketConnections[i]->In->GetID() });
+
+	for (size_t i = 0; i < Records.size(); i++)
+	{
+		NodeSocket* OutSocket = GetSocketByID(Records[i].OutNodeID, Records[i].OutSocketID);
+		NodeSocket* InSocket = GetSocketByID(Records[i].InNodeID, Records[i].InSocketID);
+		if (OutSocket == nullptr || InSocket == nullptr || GetConnection(OutSocket, InSocket) == nullptr)
+			continue;
+
+		const bool bCallerIsOutput = OutSocket->GetID() == CallerSocketID;
+		if (!TriggerSocketEvent(bCallerIsOutput ? OutSocket : InSocket, bCallerIsOutput ? InSocket : OutSocket, EventType))
+			return false;
+	}
+
 	return true;
 }
 

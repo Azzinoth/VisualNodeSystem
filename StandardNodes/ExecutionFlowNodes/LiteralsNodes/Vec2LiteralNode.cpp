@@ -77,12 +77,7 @@ void Vec2LiteralNode::Draw()
 	VectorData[1] = Data.y;
 
 	if (ImGui::DragFloat2("##Vector", VectorData, 0.1f, -FLT_MAX, FLT_MAX, "%.2f"))
-	{
-		Data = glm::vec2(VectorData[0], VectorData[1]);
-
-		if (Output.size() > 0 && Output[0]->GetConnectedSockets().size() > 0)
-			ParentArea->TriggerSocketEvent(Output[0], Output[0]->GetConnectedSockets()[0], UPDATE);
-	}
+		SetData(glm::vec2(VectorData[0], VectorData[1]));
 }
 
 glm::vec2 Vec2LiteralNode::GetData() const
@@ -93,4 +88,7 @@ glm::vec2 Vec2LiteralNode::GetData() const
 void Vec2LiteralNode::SetData(glm::vec2 NewValue)
 {
 	Data = NewValue;
+
+	if (ParentArea != nullptr && Output.size() > 0)
+		ParentArea->TriggerSocketEvent(Output[0], UPDATE);
 }
