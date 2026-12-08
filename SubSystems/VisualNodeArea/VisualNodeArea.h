@@ -430,8 +430,6 @@ namespace VisNodeSys
 		bool IsThisAreaResponsibleFor(const Node* OutNode, const Node* InNode) const;
 		bool ValidateSocketPair(const Node* OutNode, const FEUUID& OutSocketID, const Node* InNode, const FEUUID& InSocketID) const;
 
-		static bool IsEmptyOrFilledByNulls(const std::vector<Node*> Vector);
-
 		void InputUpdate();
 
 		void MouseInputUpdate();

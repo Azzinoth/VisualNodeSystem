@@ -888,17 +888,6 @@ size_t NodeArea::GetNodeCount() const
 	return Nodes.size();
 }
 
-bool NodeArea::IsEmptyOrFilledByNulls(const std::vector<Node*> Vector)
-{
-	for (size_t i = 0; i < Vector.size(); i++)
-	{
-		if (Vector[i] != nullptr)
-			return false;
-	}
-
-	return true;
-}
-
 ConnectionStyle* NodeArea::GetConnectionStyle(const NodeSocket* ParticipantOfConnection) const
 {
 	if (ParticipantOfConnection == nullptr)
@@ -1124,6 +1113,8 @@ std::vector<NodeArea*> NodeArea::GetAreasReachableByExecution()
 
 		std::vector<NodeArea*> Children = CurrentArea->GetImediateChildren();
 		ToVisit.insert(ToVisit.end(), Children.begin(), Children.end());
+		// A run leaves an owned area through its SubAreaOutputNode and goes on in the parent.
+		ToVisit.push_back(CurrentArea->GetParent());
 
 		std::vector<NodeArea*> DownstreamAreas = NODE_SYSTEM.GetImmediateDownstreamAreas(CurrentArea->GetID());
 		ToVisit.insert(ToVisit.end(), DownstreamAreas.begin(), DownstreamAreas.end());

@@ -808,8 +808,20 @@ bool NodeArea::IsConnected(const Node* FirstNode, const Node* SecondNode)
 
 void NodeArea::RunOnEachNode(const std::function<void(Node*)>& Function)
 {
-	if (Function != nullptr)
-		std::for_each(Nodes.begin(), Nodes.end(), Function);
+	if (Function == nullptr)
+		return;
+
+	// The function may delete or add nodes, so it runs on the nodes that are in the area now, looked up by IDs before each call.
+	std::vector<FEUUID> NodeIDs;
+	for (size_t i = 0; i < Nodes.size(); i++)
+		NodeIDs.push_back(Nodes[i]->GetID());
+
+	for (size_t i = 0; i < NodeIDs.size(); i++)
+	{
+		Node* CurrentNode = GetNodeByID(NodeIDs[i]);
+		if (CurrentNode != nullptr)
+			Function(CurrentNode);
+	}
 }
 
 void NodeArea::RunOnEachConnectedNode(Node* StartNode, const std::function<void(Node*)>& Function)
@@ -817,53 +829,40 @@ void NodeArea::RunOnEachConnectedNode(Node* StartNode, const std::function<void(
 	if (StartNode == nullptr || Function == nullptr)
 		return;
 
-	std::unordered_map<Node*, bool> SeenNodes;
-	SeenNodes.clear();
-	auto bWasNodeSeen = [&SeenNodes](Node* Node) {
-		if (SeenNodes.find(Node) == SeenNodes.end())
-		{
-			SeenNodes[Node] = true;
-			return false;
-		}
+	// The function may delete nodes, so nodes are kept by IDs and looked up before each call.
+	std::unordered_set<FEUUID> SeenNodeIDs;
+	std::vector<FEUUID> NodeIDsToVisit;
+	auto GetConnectedNodeIDs = [](const Node* CurrentNode) {
+		std::vector<FEUUID> Result;
+		const std::vector<Node*> ConnectedNodes = CurrentNode->GetNodesConnectedToOutput();
+		for (size_t i = 0; i < ConnectedNodes.size(); i++)
+			Result.push_back(ConnectedNodes[i]->GetID());
 
-		return true;
+		return Result;
 	};
-	
-	std::vector<Node*> CurrentNodes;
-	std::vector<Node*> NewNodes = StartNode->GetNodesConnectedToOutput();
-	for (size_t j = 0; j < NewNodes.size(); j++)
+
+	auto AddToVisit = [&](const std::vector<FEUUID>& NodeIDs) {
+		for (size_t i = 0; i < NodeIDs.size(); i++)
+		{
+			if (SeenNodeIDs.insert(NodeIDs[i]).second)
+				NodeIDsToVisit.push_back(NodeIDs[i]);
+		}
+	};
+
+	AddToVisit(GetConnectedNodeIDs(StartNode));
+	for (size_t i = 0; i < NodeIDsToVisit.size(); i++)
 	{
-		if (bWasNodeSeen(NewNodes[j]))
+		const FEUUID CurrentNodeID = NodeIDsToVisit[i];
+		Node* CurrentNode = GetNodeByID(CurrentNodeID);
+		if (CurrentNode == nullptr)
 			continue;
 
-		CurrentNodes.push_back(NewNodes[j]);
-	}
+		const std::vector<FEUUID> ConnectedNodeIDsBeforeCall = GetConnectedNodeIDs(CurrentNode);
+		Function(CurrentNode);
 
-	while (!IsEmptyOrFilledByNulls(CurrentNodes))
-	{
-		for (int i = 0; i < static_cast<int>(CurrentNodes.size()); i++)
-		{
-			if (CurrentNodes[i] == nullptr)
-			{
-				CurrentNodes.erase(CurrentNodes.begin() + i);
-				i--;
-				continue;
-			}
-
-			Function(CurrentNodes[i]);
-
-			std::vector<Node*> NewNodes = CurrentNodes[i]->GetNodesConnectedToOutput();
-			for (size_t j = 0; j < NewNodes.size(); j++)
-			{
-				if (bWasNodeSeen(NewNodes[j]))
-					continue;
-
-				CurrentNodes.push_back(NewNodes[j]);
-			}
-
-			CurrentNodes.erase(CurrentNodes.begin() + i);
-			i--;
-		}
+		// When the function deleted the node, the nodes it was connected to are still visited.
+		const Node* NodeAfterCall = GetNodeByID(CurrentNodeID);
+		AddToVisit(NodeAfterCall != nullptr ? GetConnectedNodeIDs(NodeAfterCall) : ConnectedNodeIDsBeforeCall);
 	}
 }
 
