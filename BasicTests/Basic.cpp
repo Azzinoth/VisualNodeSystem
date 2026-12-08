@@ -556,6 +556,102 @@ TEST(Basic, SetAllowedTypes_PartialDisconnect)
 	NODE_SYSTEM.Clear();
 }
 
+TEST(Basic, SetAllowedTypes_CallbackDeletesOtherConnectedNode_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	Node* SourceNode = new Node();
+	NodeSocket* SourceSocket = new NodeSocket(SourceNode, "TYPE_A", "out", NodeSocket::SocketFlow::Output);
+	ASSERT_TRUE(SourceNode->AddSocket(SourceSocket));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SourceNode));
+
+	Node* FirstTarget = new Node();
+	ASSERT_TRUE(FirstTarget->AddSocket(new NodeSocket(FirstTarget, "TYPE_A", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstTarget));
+
+	Node* SecondTarget = new Node();
+	ASSERT_TRUE(SecondTarget->AddSocket(new NodeSocket(SecondTarget, "TYPE_A", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondTarget));
+
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(SourceNode, 0, FirstTarget, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(SourceNode, 0, SecondTarget, 0));
+	const FEUUID SecondTargetID = SecondTarget->GetID();
+
+	// While the first connection is removed, a callback deletes the node of the second one.
+	bool bDeleted = false;
+	LocalNodeArea->AddNodeEventCallback([&](Node*, NODE_EVENT EventType) {
+		if (EventType == NODE_EVENT::BEFORE_DISCONNECTED && !bDeleted)
+		{
+			bDeleted = true;
+			Node* NodeToDelete = LocalNodeArea->GetNodeByID(SecondTargetID);
+			if (NodeToDelete != nullptr)
+				LocalNodeArea->Delete(NodeToDelete);
+		}
+	});
+
+	SourceSocket->SetAllowedTypes({ "TYPE_B" });
+
+	EXPECT_TRUE(bDeleted);
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(SecondTargetID), nullptr);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 2);
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+	EXPECT_TRUE(SourceNode->GetNodesConnectedToOutput().empty());
+	EXPECT_TRUE(FirstTarget->GetNodesConnectedToInput().empty());
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(Basic, SetAllowedTypes_CallbackDeletesOwnerNode_IsSafe)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	Node* SourceNode = new Node();
+	NodeSocket* SourceSocket = new NodeSocket(SourceNode, "TYPE_A", "out", NodeSocket::SocketFlow::Output);
+	ASSERT_TRUE(SourceNode->AddSocket(SourceSocket));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SourceNode));
+	const FEUUID SourceNodeID = SourceNode->GetID();
+
+	Node* FirstTarget = new Node();
+	ASSERT_TRUE(FirstTarget->AddSocket(new NodeSocket(FirstTarget, "TYPE_A", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(LocalNodeArea->AddNode(FirstTarget));
+
+	Node* SecondTarget = new Node();
+	ASSERT_TRUE(SecondTarget->AddSocket(new NodeSocket(SecondTarget, "TYPE_A", "in", NodeSocket::SocketFlow::Input)));
+	ASSERT_TRUE(LocalNodeArea->AddNode(SecondTarget));
+
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(SourceNode, 0, FirstTarget, 0));
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(SourceNode, 0, SecondTarget, 0));
+
+	// While the first connection is removed, a callback deletes the node whose socket gets the new types.
+	bool bDeleted = false;
+	LocalNodeArea->AddNodeEventCallback([&](Node*, NODE_EVENT EventType) {
+		if (EventType == NODE_EVENT::BEFORE_DISCONNECTED && !bDeleted)
+		{
+			bDeleted = true;
+			Node* NodeToDelete = LocalNodeArea->GetNodeByID(SourceNodeID);
+			if (NodeToDelete != nullptr)
+				LocalNodeArea->Delete(NodeToDelete);
+		}
+	});
+
+	SourceSocket->SetAllowedTypes({ "TYPE_B" });
+
+	EXPECT_TRUE(bDeleted);
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(SourceNodeID), nullptr);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 2);
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+	EXPECT_TRUE(FirstTarget->GetNodesConnectedToInput().empty());
+	EXPECT_TRUE(SecondTarget->GetNodesConnectedToInput().empty());
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(Basic, DuplicateConnection_IsRejected)
 {
 	NODE_SYSTEM.Clear();

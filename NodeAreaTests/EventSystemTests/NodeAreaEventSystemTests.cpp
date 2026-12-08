@@ -327,6 +327,192 @@ TEST(NodeAreaEventSystemTests, ReentrantNodeDelete_FromBeforeDisconnectedCallbac
 	NODE_SYSTEM.Clear();
 }
 
+TEST(NodeAreaEventSystemTests, NodeEventCallbacks_NodeDeletedByEarlierCallbackOnDestroyed_IsNotPassedToLaterCallbacks)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	Node* TargetNode = new Node();
+	ASSERT_TRUE(LocalNodeArea->AddNode(TargetNode));
+	const FEUUID TargetNodeID = TargetNode->GetID();
+
+	// The first callback deletes the node it is told about.
+	bool bDeleted = false;
+	LocalNodeArea->AddNodeEventCallback([&](Node* EventNode, NODE_EVENT EventType) {
+		if (EventType == NODE_EVENT::DESTROYED && !bDeleted)
+		{
+			bDeleted = true;
+			LocalNodeArea->Delete(EventNode);
+		}
+	});
+
+	// The second callback only compares pointers, a deleted node must not be read.
+	int DestroyedCalls = 0;
+	int CallsWithDeletedNode = 0;
+	LocalNodeArea->AddNodeEventCallback([&](Node* EventNode, NODE_EVENT EventType) {
+		if (EventNode != TargetNode)
+			return;
+
+		if (LocalNodeArea->GetNodeByID(TargetNodeID) == nullptr)
+			CallsWithDeletedNode++;
+
+		if (EventType == NODE_EVENT::DESTROYED)
+			DestroyedCalls++;
+	});
+
+	LocalNodeArea->Delete(TargetNode);
+
+	EXPECT_TRUE(bDeleted);
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(TargetNodeID), nullptr);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 0);
+	EXPECT_EQ(CallsWithDeletedNode, 0);
+	// The second callback was told once, while the node still existed.
+	EXPECT_EQ(DestroyedCalls, 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, NodeEventCallbacks_NodeDeletedByEarlierCallbackOnBeforeDisconnected_IsNotPassedToLaterCallbacks)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* LocalNodeArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(LocalNodeArea, nullptr);
+
+	Node* TargetNode = new Node();
+	TargetNode->AddSocket(new NodeSocket(TargetNode, "T", "in", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(LocalNodeArea->AddNode(TargetNode));
+
+	Node* OtherNode = new Node();
+	OtherNode->AddSocket(new NodeSocket(OtherNode, "T", "out", NodeSocket::SocketFlow::Output));
+	ASSERT_TRUE(LocalNodeArea->AddNode(OtherNode));
+
+	ASSERT_TRUE(LocalNodeArea->TryToConnect(OtherNode, 0, TargetNode, 0));
+	const FEUUID TargetNodeID = TargetNode->GetID();
+
+	// The first callback deletes a node when it is about to lose its connection.
+	bool bDeleted = false;
+	LocalNodeArea->AddNodeEventCallback([&](Node* EventNode, NODE_EVENT EventType) {
+		if (EventType == NODE_EVENT::BEFORE_DISCONNECTED && EventNode == TargetNode && !bDeleted)
+		{
+			bDeleted = true;
+			LocalNodeArea->Delete(EventNode);
+		}
+	});
+
+	// The second callback only compares pointers, a deleted node must not be read.
+	int CallsWithDeletedNode = 0;
+	LocalNodeArea->AddNodeEventCallback([&](Node* EventNode, NODE_EVENT EventType) {
+		if (EventNode == TargetNode && LocalNodeArea->GetNodeByID(TargetNodeID) == nullptr)
+			CallsWithDeletedNode++;
+	});
+
+	LocalNodeArea->TryToDisconnect(OtherNode, 0, TargetNode, 0);
+
+	EXPECT_TRUE(bDeleted);
+	EXPECT_EQ(LocalNodeArea->GetNodeByID(TargetNodeID), nullptr);
+	EXPECT_EQ(LocalNodeArea->GetNodeCount(), 1);
+	EXPECT_EQ(LocalNodeArea->GetConnectionCount(), 0);
+	EXPECT_EQ(CallsWithDeletedNode, 0);
+
+	NODE_SYSTEM.Clear();
+}
+
+// The callbacks below change the list of callbacks while they run, so they use these variables instead of captures.
+namespace
+{
+	NodeArea* CallbackListArea = nullptr;
+	bool bCallbackListChangeTried = false;
+	bool bCallbackListChangeResult = true;
+	int CallbackListCalls = 0;
+}
+
+TEST(NodeAreaEventSystemTests, AddNodeEventCallback_FromInsideCallback_IsRefused)
+{
+	NODE_SYSTEM.Clear();
+
+	CallbackListArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(CallbackListArea, nullptr);
+	bCallbackListChangeTried = false;
+	bCallbackListChangeResult = true;
+	CallbackListCalls = 0;
+
+	Node* FirstNode = new Node();
+	ASSERT_TRUE(CallbackListArea->AddNode(FirstNode));
+	Node* SecondNode = new Node();
+	ASSERT_TRUE(CallbackListArea->AddNode(SecondNode));
+
+	ASSERT_TRUE(CallbackListArea->AddNodeEventCallback([](Node* EventNode, NODE_EVENT EventType) {
+		if (EventType != NODE_EVENT::DESTROYED || bCallbackListChangeTried)
+			return;
+
+		bCallbackListChangeTried = true;
+		bCallbackListChangeResult = CallbackListArea->AddNodeEventCallback([](Node*, NODE_EVENT) {
+			CallbackListCalls++;
+		});
+	}));
+
+	CallbackListArea->Delete(FirstNode);
+	CallbackListArea->Delete(SecondNode);
+
+	EXPECT_TRUE(bCallbackListChangeTried);
+	EXPECT_FALSE(bCallbackListChangeResult);
+	// The refused callback is called neither for the running event nor for later ones.
+	EXPECT_EQ(CallbackListCalls, 0);
+
+	// Outside of an event a callback can be added again.
+	EXPECT_TRUE(CallbackListArea->AddNodeEventCallback([](Node*, NODE_EVENT) {}));
+
+	CallbackListArea = nullptr;
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, Reset_FromInsideCallback_IsRefused)
+{
+	NODE_SYSTEM.Clear();
+
+	CallbackListArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(CallbackListArea, nullptr);
+	bCallbackListChangeTried = false;
+	CallbackListCalls = 0;
+
+	Node* FirstNode = new Node();
+	ASSERT_TRUE(CallbackListArea->AddNode(FirstNode));
+	Node* SecondNode = new Node();
+	ASSERT_TRUE(CallbackListArea->AddNode(SecondNode));
+	const FEUUID SecondNodeID = SecondNode->GetID();
+
+	ASSERT_TRUE(CallbackListArea->AddNodeEventCallback([](Node* EventNode, NODE_EVENT EventType) {
+		if (EventType != NODE_EVENT::DESTROYED)
+			return;
+
+		CallbackListCalls++;
+		if (!bCallbackListChangeTried)
+		{
+			bCallbackListChangeTried = true;
+			CallbackListArea->Reset();
+		}
+	}));
+
+	CallbackListArea->Delete(FirstNode);
+
+	// Reset was refused: the other node and the callback are still there.
+	EXPECT_TRUE(bCallbackListChangeTried);
+	EXPECT_EQ(CallbackListArea->GetNodeCount(), 1);
+	EXPECT_NE(CallbackListArea->GetNodeByID(SecondNodeID), nullptr);
+	EXPECT_EQ(CallbackListCalls, 1);
+
+	Node* NodeToDelete = CallbackListArea->GetNodeByID(SecondNodeID);
+	if (NodeToDelete != nullptr)
+		CallbackListArea->Delete(NodeToDelete);
+	EXPECT_EQ(CallbackListCalls, 2);
+
+	CallbackListArea = nullptr;
+	NODE_SYSTEM.Clear();
+}
+
 TEST(NodeAreaEventSystemTests, PropagateUpdate_NotifiesNeighborsNotCaller)
 {
 	NODE_SYSTEM.Clear();
