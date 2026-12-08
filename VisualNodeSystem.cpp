@@ -2004,8 +2004,19 @@ bool NodeSystem::DeleteSocket(const FEUUID& NodeID, const FEUUID& SocketID)
 
 	NodeArea* ParentArea = Node->GetParentArea();
 	if (ParentArea != nullptr)
+	{
 		ParentArea->TryToDisconnect(Node, SocketID);
-	
+
+		// A disconnect callback may delete the node, and with it the socket.
+		Node = GetNodeByID(NodeID);
+		if (Node == nullptr)
+			return false;
+
+		SocketToDelete = Node->GetSocketByID(SocketID);
+		if (SocketToDelete == nullptr)
+			return false;
+	}
+
 	std::vector<NodeSocket*>& SocketList = SocketToDelete->GetFlowDirection() == NodeSocket::SocketFlow::Output ? Node->Output : Node->Input;
 	for (size_t i = 0; i < SocketList.size(); i++)
 	{
@@ -2078,24 +2089,36 @@ bool NodeSystem::RevalidateSocketConnections(NodeSocket* Socket)
 	if (ParentArea == nullptr)
 		return false;
 
-	bool bAnyDisconnected = false;
-	std::vector<NodeSocket*> ConnectedSockets = Socket->GetConnectedSockets();
+	// Disconnect callbacks may delete nodes, so nodes and sockets are kept by IDs and looked up before each use.
+	const FEUUID NodeID = ParentNode->GetID();
+	const FEUUID SocketID = Socket->GetID();
+	std::vector<std::pair<FEUUID, FEUUID>> ConnectedSocketIDs;
+	const std::vector<NodeSocket*> ConnectedSockets = Socket->GetConnectedSockets();
 	for (size_t i = 0; i < ConnectedSockets.size(); i++)
+		ConnectedSocketIDs.push_back({ ConnectedSockets[i]->GetParent()->GetID(), ConnectedSockets[i]->GetID() });
+
+	bool bAnyDisconnected = false;
+	for (size_t i = 0; i < ConnectedSocketIDs.size(); i++)
 	{
-		NodeSocket* OtherSocket = ConnectedSockets[i];
-		Node* OtherNode = OtherSocket->GetParent();
-		if (OtherNode == nullptr)
+		Node* CurrentNode = ParentArea->GetNodeByID(NodeID);
+		NodeSocket* CurrentSocket = ParentArea->GetSocketByID(NodeID, SocketID);
+		if (CurrentNode == nullptr || CurrentSocket == nullptr)
+			break;
+
+		Node* OtherNode = ParentArea->GetNodeByID(ConnectedSocketIDs[i].first);
+		NodeSocket* OtherSocket = ParentArea->GetSocketByID(ConnectedSocketIDs[i].first, ConnectedSocketIDs[i].second);
+		if (OtherNode == nullptr || OtherSocket == nullptr)
 			continue;
 
 		// Use the nodes IsValidAsNewConnection to check type compatibility, which already handles the allowed-type intersection logic.
-		if (ParentNode->IsValidAsNewConnection(Socket, OtherSocket))
+		if (CurrentNode->IsValidAsNewConnection(CurrentSocket, OtherSocket))
 			continue;
 
 		// Connection is no longer valid, disconnect it.
-		if (Socket->GetFlowDirection() == NodeSocket::SocketFlow::Output)
-			ParentArea->TryToDisconnect(ParentNode, Socket->GetID(), OtherNode, OtherSocket->GetID());
+		if (CurrentSocket->GetFlowDirection() == NodeSocket::SocketFlow::Output)
+			ParentArea->TryToDisconnect(CurrentNode, SocketID, OtherNode, ConnectedSocketIDs[i].second);
 		else
-			ParentArea->TryToDisconnect(OtherNode, OtherSocket->GetID(), ParentNode, Socket->GetID());
+			ParentArea->TryToDisconnect(OtherNode, ConnectedSocketIDs[i].second, CurrentNode, SocketID);
 
 		bAnyDisconnected = true;
 	}

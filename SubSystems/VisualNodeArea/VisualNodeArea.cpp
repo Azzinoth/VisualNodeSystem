@@ -153,25 +153,44 @@ void NodeArea::Clear()
 
 void NodeArea::Reset()
 {
+	if (NodeEventPropagationDepth > 0)
+		return;
+
 	Clear();
 
 	MainContextMenuFunction = nullptr;
 	NodeEventsCallbacks.clear();
 }
 
-void NodeArea::AddNodeEventCallback(std::function<void(Node*, NODE_EVENT)> Function)
+bool NodeArea::AddNodeEventCallback(std::function<void(Node*, NODE_EVENT)> Function)
 {
-	if (Function != nullptr)
-		NodeEventsCallbacks.push_back(Function);
+	if (Function == nullptr || NodeEventPropagationDepth > 0)
+		return false;
+
+	NodeEventsCallbacks.push_back(Function);
+	return true;
 }
 
 void NodeArea::PropagateNodeEventsCallbacks(Node* Node, const NODE_EVENT EventToPropagate) const
 {
+	if (Node == nullptr)
+		return;
+
+	// While callbacks run, AddNodeEventCallback and Reset are refused, so the list of callbacks does not change.
+	NodeEventPropagationDepth++;
+
+	// A callback may delete the node, the remaining callbacks then must not get it.
+	const FEUUID NodeID = Node->GetID();
 	for (size_t i = 0; i < NodeEventsCallbacks.size(); i++)
 	{
 		if (NodeEventsCallbacks[i] != nullptr)
 			NodeEventsCallbacks[i](Node, EventToPropagate);
+
+		if (GetNodeByID(NodeID) == nullptr)
+			break;
 	}
+
+	NodeEventPropagationDepth--;
 }
 
 bool NodeArea::SaveToFile(std::string FilePath) const
@@ -514,7 +533,7 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 	if (Root.isMember("Name") && Root["Name"].isString())
 		Name = Root["Name"].asCString();
 
-	std::unordered_map<FEUUID, Node*> LoadedNodes;
+	std::unordered_set<FEUUID> LoadedNodeIDs;
 	std::vector<Json::String> NodesList = Root["Nodes"].getMemberNames();
 	SortKeysInSavedOrder(NodesList);
 	for (size_t i = 0; i < NodesList.size(); i++)
@@ -556,7 +575,7 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 		{
 			if (AddNode(NewNode))
 			{
-				LoadedNodes[NewNode->GetID()] = NewNode;
+				LoadedNodeIDs.insert(NewNode->GetID());
 			}
 			else
 			{
@@ -598,7 +617,7 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 			FEUUID OutSocketID = FromStringLegacyCompatible(ConnectionData["Out"]["SocketID"].asCString());
 			FEUUID OutNodeID = FromStringLegacyCompatible(ConnectionData["Out"]["NodeID"].asCString());
 
-			if (LoadedNodes.find(InNodeID) == LoadedNodes.end() || LoadedNodes.find(OutNodeID) == LoadedNodes.end())
+			if (LoadedNodeIDs.find(InNodeID) == LoadedNodeIDs.end() || LoadedNodeIDs.find(OutNodeID) == LoadedNodeIDs.end())
 				continue;
 
 			ValidConnectionKeys.push_back(ConnectionsList[i]);
@@ -611,7 +630,7 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 		{
 			const Json::Value& ConnectionData = Root["Connections"][ValidConnectionKeys[i]];
 
-			if (!WorkOnLoadedConnection(Root, ConnectionData, LoadedNodes))
+			if (!WorkOnLoadedConnection(Root, ConnectionData))
 				FailedConnections.push_back(i);
 		}
 
@@ -626,7 +645,7 @@ void NodeArea::LoadFromJsonInternal(Json::Value& Root)
 			for (size_t i = 0; i < RetryOrder.size(); i++)
 			{
 				const Json::Value& ConnectionData = Root["Connections"][ValidConnectionKeys[FailedConnections[RetryOrder[i]]]];
-				WorkOnLoadedConnection(Root, ConnectionData, LoadedNodes);
+				WorkOnLoadedConnection(Root, ConnectionData);
 			}
 
 			// Retried connections were added last, so the saved order has to be restored.
@@ -706,7 +725,7 @@ void NodeArea::RestoreConnectionOrder(const std::vector<ConnectionRecord>& Recor
 	}
 }
 
-bool NodeArea::WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData, std::unordered_map<FEUUID, Node*>& LoadedNodes)
+bool NodeArea::WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData)
 {
 	FEUUID InSocketID = FromStringLegacyCompatible(ConnectionData["In"]["SocketID"].asCString());
 	FEUUID InNodeID = FromStringLegacyCompatible(ConnectionData["In"]["NodeID"].asCString());
@@ -714,11 +733,12 @@ bool NodeArea::WorkOnLoadedConnection(Json::Value& Root, const Json::Value& Conn
 	FEUUID OutSocketID = FromStringLegacyCompatible(ConnectionData["Out"]["SocketID"].asCString());
 	FEUUID OutNodeID = FromStringLegacyCompatible(ConnectionData["Out"]["NodeID"].asCString());
 
-	if (!TryToConnect(LoadedNodes[OutNodeID], OutSocketID, LoadedNodes[InNodeID], InSocketID))
+	// Node event callbacks run during the load and may delete nodes, so nodes are looked up by IDs.
+	if (!TryToConnect(GetNodeByID(OutNodeID), OutSocketID, GetNodeByID(InNodeID), InSocketID))
 		return false;
 
-	// AFTER_CONNECTED callbacks, inside TryToConnect, may have created or deleted connections.
-	Connection* NewConnection = GetConnection(LoadedNodes[OutNodeID]->GetSocketByID(OutSocketID), LoadedNodes[InNodeID]->GetSocketByID(InSocketID));
+	// AFTER_CONNECTED callbacks, inside TryToConnect, may have created or deleted connections and nodes.
+	Connection* NewConnection = GetConnection(GetSocketByID(OutNodeID, OutSocketID), GetSocketByID(InNodeID, InSocketID));
 	if (NewConnection == nullptr)
 		return false;
 

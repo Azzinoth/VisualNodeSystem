@@ -248,7 +248,7 @@ namespace VisNodeSys
 		bool AddNode(Node* NewNode);
 		bool Delete(const Node* NodeToDelete);
 		size_t GetNodeCount() const;
-		void AddNodeEventCallback(std::function<void(Node*, NODE_EVENT)> Func);
+		bool AddNodeEventCallback(std::function<void(Node*, NODE_EVENT)> Func);
 		void RunOnEachNode(const std::function<void(Node*)>& Function);
 		void RunOnEachConnectedNode(Node* StartNode, const std::function<void(Node*)>& Function);
 		void PropagateUpdateToConnectedNodes(const Node* CallerNode) const;
@@ -408,6 +408,7 @@ namespace VisNodeSys
 		void RenderDefaultMainContextMenu();
 
 		std::vector<std::function<void(Node*, NODE_EVENT)>> NodeEventsCallbacks;
+		mutable int NodeEventPropagationDepth = 0;
 		std::queue<SocketEvent> SocketEventQueue;
 
 		void DeleteNodeInternal(const Node* Node, int Index = -1);
@@ -540,7 +541,7 @@ namespace VisNodeSys
 		bool LoadFromJsonObject(Json::Value& Root);
 		// Sockets of link nodes and of sub area boundary nodes mirror sockets of nodes that are not reloaded with this area.
 		bool IsSavedDataMatchingMirrorPartners(const Json::Value& Root) const;
-		bool WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData, std::unordered_map<FEUUID, Node*>& LoadedNodes);
+		bool WorkOnLoadedConnection(Json::Value& Root, const Json::Value& ConnectionData);
 		// Puts the connections, and the connected sockets of every socket, in the order of the records.
 		void RestoreConnectionOrder(const std::vector<ConnectionRecord>& RecordsInOrder);
 	};
