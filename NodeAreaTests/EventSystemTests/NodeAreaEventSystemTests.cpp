@@ -774,18 +774,98 @@ TEST(NodeAreaEventSystemTests, TriggerSocketEvent_WithoutTarget_StackLimitStopBe
 	NODE_SYSTEM.Clear();
 }
 
-TEST(NodeAreaEventSystemTests, Node_CanConnect_Functionality)
+TEST(NodeAreaEventSystemTests, TryToConnect_CanConnectOverride_DecidesConnection)
 {
 	NODE_SYSTEM.Clear();
 
-	// To-Do
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	// CustomNode3 accepts a connection only from CustomNode2.
+	CustomNode3* Receiver = new CustomNode3();
+	CustomNode2* AcceptedSender = new CustomNode2();
+
+	Node* OtherSender = new Node();
+	OtherSender->AddSocket(new NodeSocket(OtherSender, "EXECUTE", "out", NodeSocket::SocketFlow::Output));
+
+	// A node without an override accepts OtherSender, so the refusal below comes from the override and not from a base rule.
+	Node* PlainReceiver = new Node();
+	PlainReceiver->AddSocket(new NodeSocket(PlainReceiver, "EXECUTE", "in", NodeSocket::SocketFlow::Input));
+
+	ASSERT_TRUE(Area->AddNode(Receiver));
+	ASSERT_TRUE(Area->AddNode(AcceptedSender));
+	ASSERT_TRUE(Area->AddNode(OtherSender));
+	ASSERT_TRUE(Area->AddNode(PlainReceiver));
+
+	EXPECT_FALSE(Area->TryToConnect(OtherSender, 0, Receiver, 0));
+	EXPECT_FALSE(Area->IsConnected(OtherSender, 0, Receiver, 0));
+	EXPECT_EQ(Area->GetConnectionCount(), 0);
+
+	EXPECT_TRUE(Area->TryToConnect(OtherSender, 0, PlainReceiver, 0));
+	EXPECT_TRUE(Area->TryToConnect(AcceptedSender, 0, Receiver, 0));
+	EXPECT_TRUE(Area->IsConnected(AcceptedSender, 0, Receiver, 0));
+	EXPECT_EQ(Area->GetConnectionCount(), 2);
+
+	NODE_SYSTEM.Clear();
 }
 
-TEST(NodeAreaEventSystemTests, Node_SocketEvent_Functionality)
+TEST(NodeAreaEventSystemTests, Clear_ConnectedNodesReceiveDestructionNotDisconnected)
 {
 	NODE_SYSTEM.Clear();
 
-	// To-Do
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+
+	// Middle is added first, so Clear() deletes it first and removes both of its connections while Left and Right still exist.
+	EventCountingNode* Middle = new EventCountingNode();
+	Middle->AddSocket(new NodeSocket(Middle, "T", "in", NodeSocket::SocketFlow::Input));
+	Middle->AddSocket(new NodeSocket(Middle, "T", "out", NodeSocket::SocketFlow::Output));
+
+	EventCountingNode* Left = new EventCountingNode();
+	Left->AddSocket(new NodeSocket(Left, "T", "out", NodeSocket::SocketFlow::Output));
+
+	EventCountingNode* Right = new EventCountingNode();
+	Right->AddSocket(new NodeSocket(Right, "T", "in", NodeSocket::SocketFlow::Input));
+
+	ASSERT_TRUE(Area->AddNode(Middle));
+	ASSERT_TRUE(Area->AddNode(Left));
+	ASSERT_TRUE(Area->AddNode(Right));
+	ASSERT_TRUE(Area->TryToConnect(Left, 0, Middle, 0));
+	ASSERT_TRUE(Area->TryToConnect(Middle, 0, Right, 0));
+
+	const FEUUID LeftID = Left->GetID();
+	const FEUUID RightID = Right->GetID();
+
+	// The counters live in the nodes that Clear() destroys, so they are read in the DESTROYED callback, which runs before a node is deleted.
+	int LeftDestructionCount = -1;
+	int LeftDisconnectedCount = -1;
+	int RightDestructionCount = -1;
+	int RightDisconnectedCount = -1;
+	Area->AddNodeEventCallback([&](Node* DestroyedNode, NODE_EVENT EventType) {
+		if (EventType != NODE_EVENT::DESTROYED)
+			return;
+
+		const EventCountingNode* CountingNode = static_cast<EventCountingNode*>(DestroyedNode);
+		if (DestroyedNode->GetID() == LeftID)
+		{
+			LeftDestructionCount = CountingNode->GetDestructionCount();
+			LeftDisconnectedCount = CountingNode->GetDisconnectedCount();
+		}
+		else if (DestroyedNode->GetID() == RightID)
+		{
+			RightDestructionCount = CountingNode->GetDestructionCount();
+			RightDisconnectedCount = CountingNode->GetDisconnectedCount();
+		}
+	});
+
+	Area->Clear();
+
+	EXPECT_EQ(LeftDestructionCount, 1);
+	EXPECT_EQ(LeftDisconnectedCount, 0);
+	EXPECT_EQ(RightDestructionCount, 1);
+	EXPECT_EQ(RightDisconnectedCount, 0);
+
+	NODE_SYSTEM.Clear();
 }
 
 TEST(NodeAreaEventSystemTests, RunOnEachNode_VisitsAllNodes)
@@ -821,6 +901,35 @@ TEST(NodeAreaEventSystemTests, RunOnEachNode_VisitsAllNodes)
 				FAIL() << "Node with ID " << VisitedNodesIDList[i] << " was not visited.";
 		}
 	}
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, RunOnEachNode_FunctionDeletesVisitedNode_EveryNodeIsVisitedOnce)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	for (int i = 0; i < 3; i++)
+		ASSERT_TRUE(Area->AddNode(new Node()));
+
+	// Pointers are only compared, never read, because deleted nodes are freed.
+	std::vector<const Node*> DeletedNodes;
+	int CallsWithDeletedNode = 0;
+	Area->RunOnEachNode([&](Node* CurrentNode) {
+		if (std::find(DeletedNodes.begin(), DeletedNodes.end(), CurrentNode) != DeletedNodes.end())
+		{
+			CallsWithDeletedNode++;
+			return;
+		}
+
+		DeletedNodes.push_back(CurrentNode);
+		Area->Delete(CurrentNode);
+	});
+
+	EXPECT_EQ(DeletedNodes.size(), 3);
+	EXPECT_EQ(CallsWithDeletedNode, 0);
+	EXPECT_EQ(Area->GetNodeCount(), 0);
 
 	NODE_SYSTEM.Clear();
 }
@@ -1338,6 +1447,78 @@ TEST(NodeAreaEventSystemTests, RunOnEachConnectedNode_Diamond_VisitsEachOnce)
 	EXPECT_TRUE(WasVisited(NodeB));
 	EXPECT_TRUE(WasVisited(NodeC));
 	EXPECT_TRUE(WasVisited(NodeD));
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, RunOnEachConnectedNode_FunctionDeletesVisitedNode_DownstreamIsStillVisited)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+
+	Node* NodeA = new Node();
+	NodeA->AddSocket(new NodeSocket(NodeA, "EXECUTE", "out", NodeSocket::SocketFlow::Output));
+	Area->AddNode(NodeA);
+
+	Node* NodeB = new Node();
+	NodeB->AddSocket(new NodeSocket(NodeB, "EXECUTE", "in", NodeSocket::SocketFlow::Input));
+	NodeB->AddSocket(new NodeSocket(NodeB, "EXECUTE", "out", NodeSocket::SocketFlow::Output));
+	Area->AddNode(NodeB);
+
+	Node* NodeC = new Node();
+	NodeC->AddSocket(new NodeSocket(NodeC, "EXECUTE", "in", NodeSocket::SocketFlow::Input));
+	Area->AddNode(NodeC);
+
+	ASSERT_TRUE(Area->TryToConnect(NodeA, 0, NodeB, 0));
+	ASSERT_TRUE(Area->TryToConnect(NodeB, 0, NodeC, 0));
+	const FEUUID NodeCID = NodeC->GetID();
+
+	int Calls = 0;
+	Area->RunOnEachConnectedNode(NodeA, [&](Node* CurrentNode) {
+		Calls++;
+		Area->Delete(CurrentNode);
+	});
+
+	EXPECT_EQ(Calls, 2);
+	EXPECT_EQ(Area->GetNodeByID(NodeCID), nullptr);
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(NodeAreaEventSystemTests, RunOnEachConnectedNode_FunctionDeletesQueuedNode_ItIsNotVisited)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+
+	Node* NodeA = new Node();
+	NodeA->AddSocket(new NodeSocket(NodeA, "EXECUTE", "out", NodeSocket::SocketFlow::Output));
+	Area->AddNode(NodeA);
+
+	Node* NodeB = new Node();
+	NodeB->AddSocket(new NodeSocket(NodeB, "EXECUTE", "in", NodeSocket::SocketFlow::Input));
+	Area->AddNode(NodeB);
+
+	Node* NodeC = new Node();
+	NodeC->AddSocket(new NodeSocket(NodeC, "EXECUTE", "in", NodeSocket::SocketFlow::Input));
+	Area->AddNode(NodeC);
+
+	ASSERT_TRUE(Area->TryToConnect(NodeA, 0, NodeB, 0));
+	ASSERT_TRUE(Area->TryToConnect(NodeA, 0, NodeC, 0));
+
+	// Pointers are only compared, never read, because NodeC is freed during the run.
+	std::vector<const Node*> VisitedNodes;
+	Area->RunOnEachConnectedNode(NodeA, [&](Node* CurrentNode) {
+		VisitedNodes.push_back(CurrentNode);
+		if (CurrentNode == NodeB)
+			Area->Delete(NodeC);
+	});
+
+	const bool bNodeCVisited = std::find(VisitedNodes.begin(), VisitedNodes.end(), NodeC) != VisitedNodes.end();
+	EXPECT_EQ(VisitedNodes.size(), 1);
+	EXPECT_FALSE(bNodeCVisited);
 
 	NODE_SYSTEM.Clear();
 }

@@ -3205,3 +3205,83 @@ TEST(SubAreaNodeTests, GetLastExecutedNodes_FromParentArea_IncludesOwnedAndLinke
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(SubAreaNodeTests, ExecuteNodeNetwork_FromOwnedAreaIntoParent_ParentTraceDoesNotAccumulate)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* ParentArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(ParentArea, nullptr);
+	ParentArea->SetSaveExecutedNodes(true);
+
+	SubAreaNode* SubArea = NODE_SYSTEM.CreateSubAreaNode(ParentArea->GetID());
+	ASSERT_NE(SubArea, nullptr);
+	NodeArea* OwnedArea = SubArea->GetOwnedArea();
+	ASSERT_NE(OwnedArea, nullptr);
+	OwnedArea->SetSaveExecutedNodes(true);
+
+	IntegerVariableNode* NodeInParentArea = new IntegerVariableNode();
+	ASSERT_TRUE(ParentArea->AddNode(NodeInParentArea));
+	ASSERT_TRUE(ParentArea->TryToConnect(SubArea, 0, NodeInParentArea, 0));
+
+	// The run starts in the owned area and leaves it through the SubAreaOutputNode.
+	BeginNode* Begin = new BeginNode();
+	ASSERT_TRUE(OwnedArea->AddNode(Begin));
+	ASSERT_TRUE(OwnedArea->SetExecutionEntryNode(Begin));
+	ASSERT_TRUE(OwnedArea->TryToConnect(Begin, 0, SubArea->GetSubAreaOutputNode(), 0));
+
+	for (int i = 0; i < 3; i++)
+	{
+		ASSERT_TRUE(OwnedArea->ExecuteNodeNetwork());
+		EXPECT_EQ(OwnedArea->GetLastExecutedNodes().size(), 2) << "Run " << i + 1;  // BeginNode, SubAreaOutputNode
+		EXPECT_EQ(ParentArea->GetLastExecutedNodes().size(), 2) << "Run " << i + 1; // SubAreaNode, NodeInParentArea
+	}
+
+	std::unordered_map<FEUUID, std::vector<Node*>> ExecutedNodes = NODE_SYSTEM.GetLastExecutedNodes(OwnedArea->GetID());
+	EXPECT_EQ(ExecutedNodes.size(), 2);
+	EXPECT_EQ(ExecutedNodes.count(OwnedArea->GetID()), 1);
+	EXPECT_EQ(ExecutedNodes.count(ParentArea->GetID()), 1);
+	EXPECT_EQ(ExecutedNodes[ParentArea->GetID()], ParentArea->GetLastExecutedNodes());
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(SubAreaNodeTests, ExecuteNodeNetwork_FromOwnedArea_ClearsTraceOfParentArea)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* ParentArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(ParentArea, nullptr);
+	ParentArea->SetSaveExecutedNodes(true);
+
+	BeginNode* ParentBegin = new BeginNode();
+	ASSERT_TRUE(ParentArea->AddNode(ParentBegin));
+	ASSERT_TRUE(ParentArea->SetExecutionEntryNode(ParentBegin));
+	IntegerVariableNode* NodeInParentArea = new IntegerVariableNode();
+	ASSERT_TRUE(ParentArea->AddNode(NodeInParentArea));
+	ASSERT_TRUE(ParentArea->TryToConnect(ParentBegin, 0, NodeInParentArea, 0));
+
+	SubAreaNode* SubArea = NODE_SYSTEM.CreateSubAreaNode(ParentArea->GetID());
+	ASSERT_NE(SubArea, nullptr);
+	NodeArea* OwnedArea = SubArea->GetOwnedArea();
+	ASSERT_NE(OwnedArea, nullptr);
+	OwnedArea->SetSaveExecutedNodes(true);
+
+	// The run in the owned area never leaves it.
+	BeginNode* OwnedBegin = new BeginNode();
+	ASSERT_TRUE(OwnedArea->AddNode(OwnedBegin));
+	ASSERT_TRUE(OwnedArea->SetExecutionEntryNode(OwnedBegin));
+	IntegerVariableNode* NodeInOwnedArea = new IntegerVariableNode();
+	ASSERT_TRUE(OwnedArea->AddNode(NodeInOwnedArea));
+	ASSERT_TRUE(OwnedArea->TryToConnect(OwnedBegin, 0, NodeInOwnedArea, 0));
+
+	ASSERT_TRUE(ParentArea->ExecuteNodeNetwork());
+	ASSERT_EQ(ParentArea->GetLastExecutedNodes().size(), 2); // BeginNode, NodeInParentArea
+
+	// Every area the run can reach is cleared before it starts, also a parent it does not enter, as a run from the parent clears its owned areas.
+	ASSERT_TRUE(OwnedArea->ExecuteNodeNetwork());
+	EXPECT_EQ(OwnedArea->GetLastExecutedNodes().size(), 2); // BeginNode, NodeInOwnedArea
+	EXPECT_TRUE(ParentArea->GetLastExecutedNodes().empty());
+
+	NODE_SYSTEM.Clear();
+}
