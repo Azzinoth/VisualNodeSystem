@@ -971,6 +971,41 @@ TEST(NodeAreaGeneralTests, CopyAndCutSelectedToText_NotCopyableNodeSelected_Skip
 	NODE_SYSTEM.Clear();
 }
 
+TEST(NodeAreaGeneralTests, CutSelectedToText_NodeThatCanNotBeDestroyedSelected_StaysInAreaAndOutOfText)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	NodeArea* TargetArea = NODE_SYSTEM.CreateNodeArea();
+	ASSERT_NE(Area, nullptr);
+	ASSERT_NE(TargetArea, nullptr);
+
+	// CustomNode may be copied, but not destroyed by the user.
+	Node* NotDestroyableNode = new CustomNode();
+	ASSERT_TRUE(Area->AddNode(NotDestroyableNode));
+	Node* OrdinaryNode = new Node();
+	OrdinaryNode->SetName("Ordinary");
+	ASSERT_TRUE(Area->AddNode(OrdinaryNode));
+	ASSERT_TRUE(Area->AddSelected(NotDestroyableNode));
+	ASSERT_TRUE(Area->AddSelected(OrdinaryNode));
+
+	const std::string CutText = Area->CutSelectedToText();
+	ASSERT_FALSE(CutText.empty());
+	EXPECT_EQ(Area->GetNodeCount(), 1);
+	EXPECT_TRUE(Area->IsSelected(NotDestroyableNode));
+
+	// The text holds only what the cut removed.
+	ASSERT_TRUE(TargetArea->PasteFromText(CutText));
+	EXPECT_EQ(TargetArea->GetNodeCount(), 1);
+	EXPECT_EQ(TargetArea->GetNodesByName("Ordinary").size(), 1);
+
+	// Ctrl+X cuts on every frame while the keys are held, so a second cut must not replace the text.
+	EXPECT_TRUE(Area->CutSelectedToText().empty());
+	EXPECT_FALSE(Area->CopySelectedToText().empty());
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(NodeAreaGeneralTests, PasteFromText_IncorrectText_ReturnsFalse_AndKeepsArea)
 {
 	NODE_SYSTEM.Clear();

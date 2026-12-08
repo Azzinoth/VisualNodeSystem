@@ -1718,13 +1718,33 @@ void HeadlessGUISession::RunFrame(const std::function<void()>& DrawInHostWindow)
 	}
 }
 
-void HeadlessGUISession::Click(const ImVec2 Position, const int Button, const std::function<void()>& DrawInHostWindow)
+void HeadlessGUISession::MoveMouse(const ImVec2 Position, const std::function<void()>& DrawInHostWindow)
 {
 	ImGui::GetIO().AddMousePosEvent(Position.x, Position.y);
 	RunFrame(DrawInHostWindow);
-	ImGui::GetIO().AddMouseButtonEvent(Button, true);
+}
+
+void HeadlessGUISession::SetMouseButton(const int Button, const bool bDown, const std::function<void()>& DrawInHostWindow)
+{
+	ImGui::GetIO().AddMouseButtonEvent(Button, bDown);
 	RunFrame(DrawInHostWindow);
-	ImGui::GetIO().AddMouseButtonEvent(Button, false);
+}
+
+void HeadlessGUISession::Click(const ImVec2 Position, const int Button, const std::function<void()>& DrawInHostWindow)
+{
+	MoveMouse(Position, DrawInHostWindow);
+	SetMouseButton(Button, true, DrawInHostWindow);
+	SetMouseButton(Button, false, DrawInHostWindow);
 	RunFrame(DrawInHostWindow);
+}
+
+void HeadlessGUISession::Drag(const ImVec2 From, const ImVec2 To, const std::function<void()>& DrawInHostWindow)
+{
+	MoveMouse(From, DrawInHostWindow);
+	SetMouseButton(0, true, DrawInHostWindow);
+	for (int i = 1; i <= 4; i++)
+		MoveMouse(From + (To - From) * (static_cast<float>(i) / 4.0f), DrawInHostWindow);
+
+	SetMouseButton(0, false, DrawInHostWindow);
 	RunFrame(DrawInHostWindow);
 }

@@ -144,6 +144,11 @@ public:
 
 	// One frame with a host window that covers the display, DrawInHostWindow runs inside it.
 	void RunFrame(const std::function<void()>& DrawInHostWindow);
+	// Each of these runs one frame.
+	void MoveMouse(ImVec2 Position, const std::function<void()>& DrawInHostWindow);
+	void SetMouseButton(int Button, bool bDown, const std::function<void()>& DrawInHostWindow);
 	// Moves the mouse to Position, presses and releases Button, one frame for each step.
 	void Click(ImVec2 Position, int Button, const std::function<void()>& DrawInHostWindow);
+	// Presses the left button at From, moves to To in four steps and releases it there.
+	void Drag(ImVec2 From, ImVec2 To, const std::function<void()>& DrawInHostWindow);
 };
