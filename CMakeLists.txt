@@ -150,6 +150,11 @@ file(GLOB NodeSystem_Load_SRC
 	"NodeSystemTests/LoadTests/NodeSystemLoadTests.h"
 )
 
+file(GLOB GUI_SRC
+	"GUITests/GUITests.cpp"
+	"GUITests/GUITests.h"
+)
+
 file(GLOB source_SRC
 	"Core.h"
 	"TestTools.cpp"
@@ -186,6 +191,7 @@ add_executable(Visual_Node_System_Tests
 			   ${GroupComment_SRC}
 			   ${BoundaryNodes_SRC}
 			   ${ExecutionFlowNodes_SRC}
+			   ${GUI_SRC}
 			   # *************** THIRD_PARTY ***************
 			   ${imgui_SRC}
 )
@@ -235,6 +241,7 @@ source_group("Source Files/NodeFactory" FILES ${NodeFactory_SRC})
 source_group("Source Files/GroupComment" FILES ${GroupComment_SRC})
 source_group("Source Files/BoundaryNodes" FILES ${BoundaryNodes_SRC})
 source_group("Source Files/ExecutionFlowNodes" FILES ${ExecutionFlowNodes_SRC})
+source_group("Source Files/GUI" FILES ${GUI_SRC})
 # *************** THIRD_PARTY ***************
 source_group("Source Files/ThirdParty/imgui" FILES ${imgui_SRC})
 

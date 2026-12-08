@@ -124,3 +124,26 @@ public:
 };
 
 #define TEST_TOOLS TestTools::GetInstance()
+
+// ImGui contexts without a window or a GPU, for tests of rendering and input. Texture requests are only acknowledged.
+// The library leaves test mode while the session lives; when it ends, the contexts it created are destroyed and test mode is restored,
+// also when an ASSERT leaves the test early. NodeSystem::Initialize(false) is called by the test, so it can choose the order.
+class HeadlessGUISession
+{
+	ImGuiContext* PreviousContext = nullptr;
+	std::vector<ImGuiContext*> Contexts;
+
+public:
+	HeadlessGUISession();
+	~HeadlessGUISession();
+
+	// Creates a context with a display of 1280 x 720 and makes it current.
+	// Without bRendererHasTextures it behaves as an older backend: the font atlas is built before the first frame and locked during frames.
+	ImGuiContext* CreateContext(bool bRendererHasTextures = true);
+	void DestroyContext(ImGuiContext* Context);
+
+	// One frame with a host window that covers the display, DrawInHostWindow runs inside it.
+	void RunFrame(const std::function<void()>& DrawInHostWindow);
+	// Moves the mouse to Position, presses and releases Button, one frame for each step.
+	void Click(ImVec2 Position, int Button, const std::function<void()>& DrawInHostWindow);
+};

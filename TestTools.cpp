@@ -1622,3 +1622,109 @@ void TestTools::SimulateCopyPasteNodes(std::vector<VisNodeSys::Node*> NodesToCop
 
 	EXPECT_TRUE(TargetArea->PasteFromText(CopiedText));
 }
+
+// The system clipboard is not touched by headless contexts.
+static std::string HeadlessClipboardText;
+
+HeadlessGUISession::HeadlessGUISession()
+{
+	PreviousContext = ImGui::GetCurrentContext();
+}
+
+HeadlessGUISession::~HeadlessGUISession()
+{
+	NODE_SYSTEM.Clear();
+	while (!Contexts.empty())
+		DestroyContext(Contexts.back());
+
+	ImGui::SetCurrentContext(PreviousContext);
+	NODE_SYSTEM.Initialize(true);
+	NODE_SYSTEM.Clear();
+}
+
+ImGuiContext* HeadlessGUISession::CreateContext(const bool bRendererHasTextures)
+{
+	ImGuiContext* Context = ImGui::CreateContext();
+	ImGui::SetCurrentContext(Context);
+	Contexts.push_back(Context);
+
+	ImGuiIO& IO = ImGui::GetIO();
+	IO.IniFilename = nullptr;
+	IO.DisplaySize = ImVec2(1280.0f, 720.0f);
+	IO.DeltaTime = 1.0f / 60.0f;
+	// The grid of an area needs more vertices than 16-bit indices can address without vertex offsets.
+	IO.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
+	if (bRendererHasTextures)
+	{
+		IO.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+	}
+	else
+	{
+		unsigned char* Pixels = nullptr;
+		int Width = 0;
+		int Height = 0;
+		IO.Fonts->GetTexDataAsRGBA32(&Pixels, &Width, &Height);
+	}
+
+	ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext*, const char* Text) { HeadlessClipboardText = Text; };
+	ImGui::GetPlatformIO().Platform_GetClipboardTextFn = [](ImGuiContext*) { return HeadlessClipboardText.c_str(); };
+
+	return Context;
+}
+
+void HeadlessGUISession::DestroyContext(ImGuiContext* Context)
+{
+	const auto Iterator = std::find(Contexts.begin(), Contexts.end(), Context);
+	if (Iterator == Contexts.end())
+		return;
+
+	Contexts.erase(Iterator);
+	ImGui::SetCurrentContext(Context);
+	// ImGui expects the backend to have released its textures.
+	for (int i = 0; i < ImGui::GetPlatformIO().Textures.Size; i++)
+	{
+		ImGui::GetPlatformIO().Textures[i]->SetTexID(ImTextureID_Invalid);
+		ImGui::GetPlatformIO().Textures[i]->SetStatus(ImTextureStatus_Destroyed);
+	}
+
+	ImGui::DestroyContext(Context);
+	ImGui::SetCurrentContext(nullptr);
+}
+
+void HeadlessGUISession::RunFrame(const std::function<void()>& DrawInHostWindow)
+{
+	ImGui::NewFrame();
+	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+	ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+	ImGui::Begin("Host", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+	if (DrawInHostWindow != nullptr)
+		DrawInHostWindow();
+	ImGui::End();
+	ImGui::Render();
+
+	for (int i = 0; i < ImGui::GetPlatformIO().Textures.Size; i++)
+	{
+		ImTextureData* Texture = ImGui::GetPlatformIO().Textures[i];
+		if (Texture->Status == ImTextureStatus_WantCreate || Texture->Status == ImTextureStatus_WantUpdates)
+		{
+			Texture->SetTexID(static_cast<ImTextureID>(1));
+			Texture->SetStatus(ImTextureStatus_OK);
+		}
+		else if (Texture->Status == ImTextureStatus_WantDestroy)
+		{
+			Texture->SetTexID(ImTextureID_Invalid);
+			Texture->SetStatus(ImTextureStatus_Destroyed);
+		}
+	}
+}
+
+void HeadlessGUISession::Click(const ImVec2 Position, const int Button, const std::function<void()>& DrawInHostWindow)
+{
+	ImGui::GetIO().AddMousePosEvent(Position.x, Position.y);
+	RunFrame(DrawInHostWindow);
+	ImGui::GetIO().AddMouseButtonEvent(Button, true);
+	RunFrame(DrawInHostWindow);
+	ImGui::GetIO().AddMouseButtonEvent(Button, false);
+	RunFrame(DrawInHostWindow);
+	RunFrame(DrawInHostWindow);
+}
