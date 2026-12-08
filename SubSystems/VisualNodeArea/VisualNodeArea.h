@@ -156,6 +156,7 @@ namespace VisNodeSys
 		friend class Node;
 		friend class SubAreaNode;
 		friend NodeSystem;
+		friend NodeAreaContextMenuOpenState;
 	public:
 		NodeArea(const FEUUID& ID = FEUUID());
 		NodeArea(const NodeArea& Other) = delete;
@@ -363,6 +364,8 @@ namespace VisNodeSys
 		ImDrawList* CurrentDrawList = nullptr;
 		ImGuiWindow* NodeAreaWindow = nullptr;
 		ImVec2 LastRenderedWindowSize = ImVec2(0.0f, 0.0f);
+		ImVec2 LastRenderedWindowPosition = ImVec2(0.0f, 0.0f);
+		ImVec2 GetWindowPosition() const;
 		std::vector<Node*> Nodes;
 		int GetNodeIndex(const Node* Node) const;
 
@@ -465,7 +468,9 @@ namespace VisNodeSys
 
 		void KeyboardInputUpdate();
 		std::vector<Node*> GetSelectedNodesThatCouldBeCopied() const;
-		void DeleteSelectedThatCouldBeCopied();
+		std::vector<Node*> GetSelectedNodesThatCouldBeCut() const;
+		std::string NodesAndSelectedGroupCommentsToText(const std::vector<Node*>& NodesToCopy) const;
+		void DeleteNodesAndSelectedGroupComments(const std::vector<Node*>& NodesToDelete);
 		void InputUpdateNode(Node* Node);
 		void InputUpdateSocket(NodeSocket* Socket);
 		void MouseInputUpdateConnections();

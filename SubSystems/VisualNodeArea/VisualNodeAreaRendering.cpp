@@ -335,6 +335,7 @@ void NodeArea::Render()
 
 	NodeAreaWindow = GetCurrentWindowImpl();
 	LastRenderedWindowSize = NodeAreaWindow->Size;
+	LastRenderedWindowPosition = NodeAreaWindow->Pos;
 	CurrentDrawList = ImGui::GetWindowDrawList();
 
 	RenderGrid(CurrentPosition);

@@ -142,6 +142,7 @@ void NodeArea::Clear()
 	RenderOffset = ImVec2(0, 0);
 	NodeAreaWindow = nullptr;
 	LastRenderedWindowSize = ImVec2(0.0f, 0.0f);
+	LastRenderedWindowPosition = ImVec2(0.0f, 0.0f);
 	
 	SetSocketLookingForConnection(nullptr);
 	SetSocketHovered(nullptr);
@@ -985,22 +986,26 @@ std::vector<ConnectionSegment> NodeArea::GetConnectionSegments(const Connection*
 	return Result;
 }
 
+ImVec2 NodeArea::GetWindowPosition() const
+{
+	if (NodeAreaWindow != nullptr)
+		return LastRenderedWindowPosition;
+
+	ImVec2 HostWindowPosition = ImVec2(0.0f, 0.0f);
+	if (GetCurrentWindowImpl() != nullptr)
+		HostWindowPosition = GetCurrentWindowImpl()->Pos;
+
+	return HostWindowPosition + Position;
+}
+
 ImVec2 NodeArea::LocalToScreen(ImVec2 LocalPosition) const
 {
-	ImVec2 WindowPosition = ImVec2(0.0f, 0.0f);
-	if (GetCurrentWindowImpl() != nullptr)
-		WindowPosition = GetCurrentWindowImpl()->Pos;
-
-	return WindowPosition + LocalPosition * Zoom + RenderOffset;
+	return GetWindowPosition() + LocalPosition * Zoom + RenderOffset;
 }
 
 ImVec2 NodeArea::ScreenToLocal(ImVec2 ScreenPosition) const
 {
-	ImVec2 WindowPosition = ImVec2(0.0f, 0.0f);
-	if (GetCurrentWindowImpl() != nullptr)
-		WindowPosition = GetCurrentWindowImpl()->Pos;
-
-	return (ScreenPosition - WindowPosition - RenderOffset) / Zoom;
+	return (ScreenPosition - GetWindowPosition() - RenderOffset) / Zoom;
 }
 
 std::vector<ImVec2> NodeArea::GetTangentsForLine(const ImVec2 Begin, const ImVec2 End) const

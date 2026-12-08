@@ -20,8 +20,7 @@ void NodeAreaContextMenuOpenState::CaptureState(NodeArea* ParentNodeArea)
 
 	NodeAreaID = ParentNodeArea->GetID();
 
-	MousePositionRecorded = ImVec2(ImGui::GetMousePos().x - ImGui::GetWindowPos().x, ImGui::GetMousePos().y - ImGui::GetWindowPos().y) - ParentNodeArea->GetRenderOffset();
-	MousePositionRecorded /= ParentNodeArea->GetZoomFactor();
+	MousePositionRecorded = ParentNodeArea->ScreenToLocal(ImGui::GetMousePos());
 
 	if (ParentNodeArea->IsMouseHovered())
 	{
@@ -134,13 +133,22 @@ void NodeArea::MouseInputUpdate()
 
 	if (ImGui::GetCurrentContext()->HoveredWindow != NodeAreaWindow)
 	{
+		// A drag that started in the area, such as a wire or a comment resize, also ends when the mouse is released outside of it.
+		if (ImGui::GetIO().MouseReleased[0])
+		{
+			MouseDownIn = nullptr;
+			LeftMouseReleased();
+			SetSocketLookingForConnection(nullptr);
+		}
+
 		bMouseHovered = false;
 		return;
 	}
 	bMouseHovered = true;
 
+	// A press on an ImGui item, such as a value field of a node, belongs to that item, so the area does not drag during that press.
 	if (ImGui::GetIO().MouseClicked[0])
-		MouseDownIn = NodeAreaWindow;
+		MouseDownIn = ImGui::GetHoveredID() == 0 ? NodeAreaWindow : nullptr;
 	
 	if (ImGui::GetIO().MouseReleased[0])
 		MouseDownIn = nullptr;
@@ -246,7 +254,8 @@ void NodeArea::MouseInputUpdateNodes()
 	for (size_t i = 0; i < Nodes.size(); i++)
 		Nodes[i]->SetIsHovered(false);
 
-	for (size_t i = 0; i < Nodes.size(); i++)
+	// Going backwards because of the render order, the node drawn last is on top.
+	for (int i = static_cast<int>(Nodes.size()) - 1; i >= 0; i--)
 	{
 		InputUpdateNode(Nodes[i]);
 		if (!IsNull(HoveredNodeID))
@@ -892,9 +901,21 @@ std::vector<Node*> NodeArea::GetSelectedNodesThatCouldBeCopied() const
 	return Result;
 }
 
-std::string NodeArea::CopySelectedToText()
+// The text of a cut holds exactly what the cut removes, so a node that may not be destroyed stays in the area and out of the text.
+std::vector<Node*> NodeArea::GetSelectedNodesThatCouldBeCut() const
 {
-	const std::vector<Node*> NodesToCopy = GetSelectedNodesThatCouldBeCopied();
+	std::vector<Node*> Result;
+	for (size_t i = 0; i < SelectedNodes.size(); i++)
+	{
+		if (SelectedNodes[i]->bCouldBeCopiedByUser && SelectedNodes[i]->bCouldBeDestroyedByUser)
+			Result.push_back(SelectedNodes[i]);
+	}
+
+	return Result;
+}
+
+std::string NodeArea::NodesAndSelectedGroupCommentsToText(const std::vector<Node*>& NodesToCopy) const
+{
 	if (NodesToCopy.empty() && SelectedGroupComments.empty())
 		return "";
 
@@ -907,17 +928,20 @@ std::string NodeArea::CopySelectedToText()
 	return Result;
 }
 
-void NodeArea::DeleteSelectedThatCouldBeCopied()
+std::string NodeArea::CopySelectedToText()
 {
-	// Only nodes that may be copied may also be cut, otherwise the text would not contain what we just removed.
-	const std::vector<Node*> NodesToCut = GetSelectedNodesThatCouldBeCopied();
-	// Deleting one node can delete another node of the list, for example the partner of a LinkNode.
-	std::vector<FEUUID> NodeIDsToCut;
-	for (size_t i = 0; i < NodesToCut.size(); i++)
-		NodeIDsToCut.push_back(NodesToCut[i]->GetID());
+	return NodesAndSelectedGroupCommentsToText(GetSelectedNodesThatCouldBeCopied());
+}
 
-	for (size_t i = 0; i < NodeIDsToCut.size(); i++)
-		Delete(GetNodeByID(NodeIDsToCut[i]));
+void NodeArea::DeleteNodesAndSelectedGroupComments(const std::vector<Node*>& NodesToDelete)
+{
+	// Deleting one node can delete another node of the list, for example the partner of a LinkNode.
+	std::vector<FEUUID> NodeIDsToDelete;
+	for (size_t i = 0; i < NodesToDelete.size(); i++)
+		NodeIDsToDelete.push_back(NodesToDelete[i]->GetID());
+
+	for (size_t i = 0; i < NodeIDsToDelete.size(); i++)
+		Delete(GetNodeByID(NodeIDsToDelete[i]));
 
 	for (size_t i = 0; i < SelectedGroupComments.size(); i++)
 	{
@@ -928,9 +952,10 @@ void NodeArea::DeleteSelectedThatCouldBeCopied()
 
 std::string NodeArea::CutSelectedToText()
 {
-	std::string Result = CopySelectedToText();
+	const std::vector<Node*> NodesToCut = GetSelectedNodesThatCouldBeCut();
+	std::string Result = NodesAndSelectedGroupCommentsToText(NodesToCut);
 	if (!Result.empty())
-		DeleteSelectedThatCouldBeCopied();
+		DeleteNodesAndSelectedGroupComments(NodesToCut);
 
 	return Result;
 }
@@ -1008,10 +1033,12 @@ bool NodeArea::CopySelectedToClipboard()
 
 bool NodeArea::CutSelectedToClipboard()
 {
-	if (!CopySelectedToClipboard())
+	const std::vector<Node*> NodesToCut = GetSelectedNodesThatCouldBeCut();
+	const std::string Text = NodesAndSelectedGroupCommentsToText(NodesToCut);
+	if (Text.empty() || !NODE_CORE.SetClipboardText(Text))
 		return false;
 
-	DeleteSelectedThatCouldBeCopied();
+	DeleteNodesAndSelectedGroupComments(NodesToCut);
 	return true;
 }
 
