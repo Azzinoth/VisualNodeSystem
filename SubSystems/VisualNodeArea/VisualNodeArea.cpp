@@ -141,6 +141,7 @@ void NodeArea::Clear()
 
 	RenderOffset = ImVec2(0, 0);
 	NodeAreaWindow = nullptr;
+	LastRenderedWindowSize = ImVec2(0.0f, 0.0f);
 	
 	SetSocketLookingForConnection(nullptr);
 	SetSocketHovered(nullptr);

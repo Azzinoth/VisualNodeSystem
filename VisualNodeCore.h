@@ -84,9 +84,8 @@ namespace VisNodeSys
 		bool bIsInTestMode = false;
 		size_t StackReserveSize = NODE_STACK_RESERVE_SIZE;
 
-		bool bIsFontsInitialized = false;
-		std::vector<ImFont*> Fonts;
 		void InitializeFonts();
+		ImFont* GetFontOfCurrentContext() const;
 		
 		std::string Base64Characters =
 			"ABCDEFGHIJKLMNOPQRSTUVWXYZ"

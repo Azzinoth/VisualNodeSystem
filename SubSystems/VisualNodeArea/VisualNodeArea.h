@@ -362,6 +362,7 @@ namespace VisNodeSys
 		bool bMouseHovered = false;
 		ImDrawList* CurrentDrawList = nullptr;
 		ImGuiWindow* NodeAreaWindow = nullptr;
+		ImVec2 LastRenderedWindowSize = ImVec2(0.0f, 0.0f);
 		std::vector<Node*> Nodes;
 		int GetNodeIndex(const Node* Node) const;
 

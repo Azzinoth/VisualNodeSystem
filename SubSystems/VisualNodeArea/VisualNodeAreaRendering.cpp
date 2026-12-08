@@ -294,11 +294,21 @@ void NodeArea::RenderGrid(ImVec2 CurrentPosition) const
 
 void NodeArea::SelectFontSettings() const
 {
-	ImGui::PushFont(NODE_CORE.Fonts[0], 16.0f * Zoom);
+	ImFont* Font = NODE_CORE.GetFontOfCurrentContext();
+	if (Font == nullptr)
+	{
+		NODE_CORE.InitializeFonts();
+		Font = NODE_CORE.GetFontOfCurrentContext();
+	}
+
+	// Without the font of the library the current font is used.
+	ImGui::PushFont(Font, 16.0f * Zoom);
 }
 
 void NodeArea::Render()
 {
+	// Each area gets its own ImGui ID scope, so several areas can be updated in one window.
+	ImGui::PushID(ToString(GetID()).c_str());
 	SocketBeingDraggedThisFrame = GetSocketLookingForConnection();
 
 	ImVec2 LocalMousePosition = ScreenToLocal(ImGui::GetMousePos());
@@ -324,6 +334,7 @@ void NodeArea::Render()
 	SetFocused(ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows));
 
 	NodeAreaWindow = GetCurrentWindowImpl();
+	LastRenderedWindowSize = NodeAreaWindow->Size;
 	CurrentDrawList = ImGui::GetWindowDrawList();
 
 	RenderGrid(CurrentPosition);
@@ -444,6 +455,7 @@ void NodeArea::Render()
 	}
 
 	SocketBeingDraggedThisFrame = nullptr;
+	ImGui::PopID();
 }
 
 ImVec2 NodeArea::EvaluateHermiteSpline(float NormalizedParameter, ImVec2 StartPoint, ImVec2 EndPoint, const std::vector<ImVec2>& Tangents) const
@@ -737,9 +749,17 @@ ImVec2 NodeArea::GetAllElementsAABBCenter() const
 
 ImVec2 NodeArea::GetRenderedViewCenter() const
 {
-	const ImGuiWindow* Window = NodeAreaWindow != nullptr ? NodeAreaWindow : GetCurrentWindowImpl();
-	// Without any window return size of the area.
-	const ImVec2 ViewSize = Window != nullptr ? Window->Size : Size;
+	// The size from the last render, without a render the size of the current window, without any window the size of the area.
+	ImVec2 ViewSize = Size;
+	if (NodeAreaWindow != nullptr)
+	{
+		ViewSize = LastRenderedWindowSize;
+	}
+	else if (GetCurrentWindowImpl() != nullptr)
+	{
+		ViewSize = GetCurrentWindowImpl()->Size;
+	}
+
 	return (ViewSize / 2.0f - RenderOffset) / Zoom;
 }
 
@@ -759,7 +779,7 @@ bool NodeArea::CenterViewOnAllElements()
 	ImVec2 AABBCenterLocal = ImVec2((Min.x + Max.x) * 0.5f,
 	                                (Min.y + Max.y) * 0.5f) - RenderOffset;
 
-	ImVec2 NewOffset = NodeAreaWindow->Size * 0.5f - AABBCenterLocal * Zoom;
+	ImVec2 NewOffset = LastRenderedWindowSize * 0.5f - AABBCenterLocal * Zoom;
 
 	// SetRenderOffset silently clamps to GRID_SIZE.
 	// If our target lies outside that range, we should return false.
