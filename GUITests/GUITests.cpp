@@ -213,20 +213,26 @@ namespace
 		Session.RunFrame(Draw);
 	}
 
-	// ImGui widgets read the Ctrl modifier, the area reads the Ctrl key, a backend sends both.
+	// The key for shortcuts and multi-selection as a backend sends it: Cmd (Super) on macOS, where ImGui turns it into Ctrl
+	// (io.ConfigMacOSXBehaviors), and Ctrl elsewhere. ImGui widgets read the modifier, the area reads the key, a backend sends both.
+	void SetShortcutKeyDown(const bool bDown)
+	{
+		ImGuiIO& IO = ImGui::GetIO();
+		IO.AddKeyEvent(IO.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl, bDown);
+		IO.AddKeyEvent(IO.ConfigMacOSXBehaviors ? ImGuiKey_LeftSuper : ImGuiKey_LeftCtrl, bDown);
+	}
+
 	void PressCtrlChord(HeadlessGUISession& Session, const ImGuiKey Key, const std::function<void()>& Draw)
 	{
 		ImGuiIO& IO = ImGui::GetIO();
-		IO.AddKeyEvent(ImGuiMod_Ctrl, true);
-		IO.AddKeyEvent(ImGuiKey_LeftCtrl, true);
+		SetShortcutKeyDown(true);
 		Session.RunFrame(Draw);
 		IO.AddKeyEvent(Key, true);
 		for (int i = 0; i < 3; i++)
 			Session.RunFrame(Draw);
 		IO.AddKeyEvent(Key, false);
 		Session.RunFrame(Draw);
-		IO.AddKeyEvent(ImGuiKey_LeftCtrl, false);
-		IO.AddKeyEvent(ImGuiMod_Ctrl, false);
+		SetShortcutKeyDown(false);
 		Session.RunFrame(Draw);
 	}
 
@@ -737,7 +743,7 @@ TEST(GUITests, CtrlXHeld_SelectionWithNodeThatCanNotBeDestroyed_CtrlVPastesCutNo
 
 	// A real key press lasts several frames.
 	ImGuiIO& IO = ImGui::GetIO();
-	IO.AddKeyEvent(ImGuiKey_LeftCtrl, true);
+	SetShortcutKeyDown(true);
 	Session.RunFrame(Draw);
 	IO.AddKeyEvent(ImGuiKey_X, true);
 	for (int i = 0; i < 3; i++)
@@ -750,7 +756,7 @@ TEST(GUITests, CtrlXHeld_SelectionWithNodeThatCanNotBeDestroyed_CtrlVPastesCutNo
 	IO.AddKeyEvent(ImGuiKey_V, true);
 	Session.RunFrame(Draw);
 	IO.AddKeyEvent(ImGuiKey_V, false);
-	IO.AddKeyEvent(ImGuiKey_LeftCtrl, false);
+	SetShortcutKeyDown(false);
 	Session.RunFrame(Draw);
 	EXPECT_EQ(Area->GetNodesByName("Ordinary").size(), 1);
 	EXPECT_EQ(Area->GetNodesByName("CustomNode").size(), 1);
@@ -1105,13 +1111,10 @@ TEST(GUITests, CtrlClickOnSecondWire_KeepsFirstWireSelected)
 	const ImVec2 OnSecondWire = (GetSocketPosition(Area, SecondSource, NodeSocket::SocketFlow::Output) + GetSocketPosition(Area, SecondTarget, NodeSocket::SocketFlow::Input)) * 0.5f;
 	Session.Click(OnFirstWire, 0, Draw);
 
-	ImGuiIO& IO = ImGui::GetIO();
-	IO.AddKeyEvent(ImGuiMod_Ctrl, true);
-	IO.AddKeyEvent(ImGuiKey_LeftCtrl, true);
+	SetShortcutKeyDown(true);
 	Session.RunFrame(Draw);
 	Session.Click(OnSecondWire, 0, Draw);
-	IO.AddKeyEvent(ImGuiKey_LeftCtrl, false);
-	IO.AddKeyEvent(ImGuiMod_Ctrl, false);
+	SetShortcutKeyDown(false);
 	Session.RunFrame(Draw);
 
 	// Delete removes every selected wire.
