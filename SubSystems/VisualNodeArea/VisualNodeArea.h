@@ -361,6 +361,7 @@ namespace VisNodeSys
 		bool bFocused = false;
 		void SetFocusedInternal(bool NewValue);
 		bool bMouseHovered = false;
+		bool bFocusWindowInNextRender = false;
 		ImDrawList* CurrentDrawList = nullptr;
 		ImGuiWindow* NodeAreaWindow = nullptr;
 		ImVec2 LastRenderedWindowSize = ImVec2(0.0f, 0.0f);
@@ -492,6 +493,7 @@ namespace VisNodeSys
 		bool IsRectsOverlapping(ImVec2 FirstRectMin, ImVec2 FirstRectSize, ImVec2 SecondRectMin, ImVec2 SecondRectSize);
 		bool IsSecondRectInsideFirstOne(ImVec2 FirstRectMin, ImVec2 FirstRectSize, ImVec2 SecondRectMin, ImVec2 SecondRectSize) const;
 		bool IsRectInMouseSelectionRegion(ImVec2 RectMin, ImVec2 RectSize);
+		bool IsCircleInMouseSelectionRegion(ImVec2 Center, float Radius);
 		bool IsRectUnderMouse(ImVec2 RectMin, ImVec2 RectSize);
 		
 		bool IsGroupCommentCaptionUnderMouse(GroupComment* GroupComment);

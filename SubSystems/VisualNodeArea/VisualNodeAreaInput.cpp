@@ -146,6 +146,28 @@ void NodeArea::MouseInputUpdate()
 	}
 	bMouseHovered = true;
 
+	// The wheel zooms the area, so it must not also scroll the host window: ImGui scrolls windows only with a wheel that nobody owns.
+	// Before the first render the area has no window yet.
+	if (NodeAreaWindow != nullptr)
+		ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, NodeAreaWindow->ID);
+
+	// A click focuses the area, so that the same click is handled in this frame. ImGui itself focuses a window only on a left click, and only at the end of the frame.
+	if (!IsFocused() && (ImGui::GetIO().MouseClicked[0] || ImGui::GetIO().MouseClicked[1] || ImGui::GetIO().MouseClicked[2]))
+	{
+		SetFocused(true);
+		bFocusWindowInNextRender = true;
+	}
+
+	// The wheel zooms the area under the mouse also when it is not focused, as ImGui windows scroll on hover.
+	if (ImGui::GetIO().MouseWheel > 0)
+	{
+		ApplyZoom(1.0f);
+	}
+	else if (ImGui::GetIO().MouseWheel < 0)
+	{
+		ApplyZoom(-1.0f);
+	}
+
 	// A press on an ImGui item, such as a value field of a node, belongs to that item, so the area does not drag during that press.
 	if (ImGui::GetIO().MouseClicked[0])
 		MouseDownIn = ImGui::GetHoveredID() == 0 ? NodeAreaWindow : nullptr;
@@ -210,18 +232,9 @@ void NodeArea::MouseInputUpdate()
 		TryToConnect(SocketBeingDragged->GetParent(), OutSocketIndex, HoveredSocket->GetParent(), InSocketIndex);
 		SetSocketLookingForConnection(nullptr);
 	}
-	else if (ImGui::GetIO().MouseReleased[0] || SelectedNodes.size() > 1)
+	else if (ImGui::GetIO().MouseReleased[0])
 	{
 		SetSocketLookingForConnection(nullptr);
-	}
-
-	if (ImGui::GetIO().MouseWheel > 0)
-	{
-		ApplyZoom(1.0f);
-	}
-	else if (ImGui::GetIO().MouseWheel < 0)
-	{
-		ApplyZoom(-1.0f);
 	}
 
 	if (!SelectedNodes.empty() || !SelectedRerouteNodes.empty() || !SelectedGroupComments.empty())
@@ -275,6 +288,10 @@ void NodeArea::MouseInputUpdateGroupComments()
 	}
 
 	if (HoveredNode)
+		return;
+
+	// Wires and reroute nodes are drawn above group comments, so they get the mouse first.
+	if (HoveredConnection != nullptr || RerouteNodeHovered != nullptr)
 		return;
 
 	// Going backwards because of the render order.
@@ -342,10 +359,6 @@ void NodeArea::LeftMouseClickConnectionsUpdate()
 		if (!IsSelected(HoveredConnection) && !ImGui::IsKeyDown(ImGuiKey_LeftCtrl) && !ImGui::IsKeyDown(ImGuiKey_RightCtrl))
 			UnSelectAllConnections();
 
-		// If it is new selection
-		if (!IsSelected(HoveredConnection))
-			UnSelectAllConnections();
-
 		AddSelected(HoveredConnection);
 	}
 	else
@@ -394,7 +407,8 @@ void NodeArea::LeftMouseClickGroupCommentsUpdate()
 	{
 		if (!IsAnyGroupCommentInResizeMode())
 		{
-			for (size_t i = 0; i < GroupComments.size(); i++)
+			// Going backwards because of the render order, a comment drawn on top covers the edges of the comments under it.
+			for (int i = static_cast<int>(GroupComments.size()) - 1; i >= 0; i--)
 			{
 				if (IsGroupCommentRightPartUnderMouse(GroupComments[i]))
 					GroupComments[i]->bHorizontalResizeActive = true;
@@ -402,7 +416,8 @@ void NodeArea::LeftMouseClickGroupCommentsUpdate()
 				if (IsGroupCommentBottomPartUnderMouse(GroupComments[i]))
 					GroupComments[i]->bVerticalResizeActive = true;
 
-				if (GroupComments[i]->bHorizontalResizeActive || GroupComments[i]->bVerticalResizeActive)
+				if (GroupComments[i]->bHorizontalResizeActive || GroupComments[i]->bVerticalResizeActive ||
+					IsRectUnderMouse(LocalToScreen(GroupComments[i]->GetPosition()), GroupComments[i]->GetSize() * Zoom))
 					break;
 			}
 		}
@@ -466,6 +481,15 @@ void NodeArea::RightMouseClickNodesUpdate()
 	Node* HoveredNode = GetNodeByID(HoveredNodeID);
 	if (HoveredNode != nullptr)
 	{
+		// If hovered node was already selected do nothing
+		if (AddSelected(HoveredNode))
+		{
+			// But if it was not selected before deselect all other nodes.
+			UnSelectAllNodes();
+			AddSelected(HoveredNode);
+		}
+
+		// The menu is chosen for the selection after this click: only a node that is part of a multi-selection gets the default menu.
 		if (SelectedNodes.size() <= 1)
 		{
 			if (!HoveredNode->OpenContextMenu())
@@ -476,14 +500,6 @@ void NodeArea::RightMouseClickNodesUpdate()
 		else
 		{
 			bOpenMainContextMenu = true;
-		}
-
-		// If hovered node was already selected do nothing
-		if (AddSelected(HoveredNode))
-		{
-			// But if it was not selected before deselect all other nodes.
-			UnSelectAllNodes();
-			AddSelected(HoveredNode);
 		}
 	}
 }
@@ -608,6 +624,18 @@ bool NodeArea::IsRectInMouseSelectionRegion(ImVec2 RectMin, ImVec2 RectSize)
 	return false;
 }
 
+bool NodeArea::IsCircleInMouseSelectionRegion(ImVec2 Center, float Radius)
+{
+	if (Settings.bRequireFullOverlapToSelect)
+		return IsSecondRectInsideFirstOne(MouseSelectRegionMin, MouseSelectRegionMax - MouseSelectRegionMin, Center - ImVec2(Radius, Radius), ImVec2(Radius, Radius) * 2.0f);
+
+	// The circle reaches the region when the point of the region closest to its center is within the radius.
+	const ImVec2 ClosestPoint = ImVec2(std::max(MouseSelectRegionMin.x, std::min(Center.x, MouseSelectRegionMax.x)),
+									   std::max(MouseSelectRegionMin.y, std::min(Center.y, MouseSelectRegionMax.y)));
+	const ImVec2 Offset = Center - ClosestPoint;
+	return Offset.x * Offset.x + Offset.y * Offset.y <= Radius * Radius;
+}
+
 bool NodeArea::IsRectUnderMouse(ImVec2 RectMin, ImVec2 RectSize)
 {
 	static ImVec2 MouseCursorSize = ImVec2(5, 5);
@@ -630,7 +658,8 @@ void NodeArea::MouseDraggingNodesUpdate()
 			}
 			else if (Nodes[i]->GetStyle() == CIRCLE)
 			{
-				if (IsRectInMouseSelectionRegion(Nodes[i]->LeftTop, ImVec2(NODE_DIAMETER, NODE_DIAMETER) * Zoom))
+				// The same circle as in rendering and in the hover test.
+				if (IsCircleInMouseSelectionRegion(Nodes[i]->LeftTop + ImVec2(NODE_DIAMETER / 2.0f, NODE_DIAMETER / 2.0f) * Zoom, NODE_DIAMETER * Zoom))
 					AddSelected(Nodes[i]);
 			}
 		}
@@ -664,7 +693,7 @@ void NodeArea::MouseDraggingRerouteUpdate()
 			for (size_t j = 0; j < Connections[i]->RerouteNodes.size(); j++)
 			{
 				const ImVec2 ReroutePosition = LocalToScreen(Connections[i]->RerouteNodes[j]->Position);
-				if (IsRectInMouseSelectionRegion(ReroutePosition, ImVec2(GetRerouteNodeSize(), GetRerouteNodeSize())))
+				if (IsCircleInMouseSelectionRegion(ReroutePosition, GetRerouteNodeSize()))
 				{
 					Connections[i]->RerouteNodes[j]->bSelected = true;
 					AddSelected(Connections[i]->RerouteNodes[j]);
@@ -705,22 +734,14 @@ void NodeArea::MouseDraggingGroupCommentUpdate()
 	}
 	else
 	{
-		bool bNothingElseIsSelected = SelectedNodes.size() == 0 && SelectedRerouteNodes.size() == 0 && SelectedGroupComments.size() == 0;
-		int SelectedElementsCount = static_cast<int>(SelectedNodes.size() + SelectedRerouteNodes.size() + SelectedGroupComments.size());
-
+		// The press on a resize edge decides it, whatever else is selected, the grip of a comment always resizes that comment.
 		GroupComment* GroupCommentThatShouldBeResized = nullptr;
-		if (SelectedElementsCount <= 1)
+		for (size_t i = 0; i < GroupComments.size(); i++)
 		{
-			for (size_t i = 0; i < GroupComments.size(); i++)
+			if (GroupComments[i]->bHorizontalResizeActive || GroupComments[i]->bVerticalResizeActive)
 			{
-				if (GroupComments[i]->bHorizontalResizeActive || GroupComments[i]->bVerticalResizeActive)
-				{
-					if (bNothingElseIsSelected || GroupComments[i]->bSelected)
-					{
-						GroupCommentThatShouldBeResized = GroupComments[i];
-						break;
-					}
-				}
+				GroupCommentThatShouldBeResized = GroupComments[i];
+				break;
 			}
 		}
 
@@ -738,7 +759,8 @@ void NodeArea::MouseDraggingGroupCommentUpdate()
 			if (GroupCommentThatShouldBeResized->GetSize().y < 100)
 				GroupCommentThatShouldBeResized->SetSize(ImVec2(GroupCommentThatShouldBeResized->GetSize().x, 100));
 		}
-		else
+		// While a wire is pulled from a socket, the selected comments stay, as the selected nodes and reroute nodes do.
+		else if (GetSocketLookingForConnection() == nullptr)
 		{
 			// One shared set for the whole selection, so an element attached to several selected comments moves only once.
 			std::unordered_set<FEUUID> MovedElementIDs;
@@ -837,7 +859,10 @@ void NodeArea::KeyboardInputUpdate()
 	if (!IsFocused())
 		return;
 
-	if (ImGui::IsKeyDown(ImGuiKey_Delete) && !ImGui::GetIO().WantTextInput)
+	// While an ImGui item is active the keys belong to it. A read-only text field, for example, handles Ctrl+C itself but leaves WantTextInput false.
+	const bool bKeysBelongToItem = ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive();
+
+	if (ImGui::IsKeyDown(ImGuiKey_Delete) && !bKeysBelongToItem)
 	{
 		for (size_t i = 0; i < SelectedNodes.size(); i++)
 		{
@@ -865,7 +890,7 @@ void NodeArea::KeyboardInputUpdate()
 	}
 
 	static bool bWasPastedOnThisKeyPress = false;
-	if ((ImGui::IsKeyDown(ImGuiKey_LeftCtrl) || ImGui::IsKeyDown(ImGuiKey_RightCtrl)) && !ImGui::GetIO().WantTextInput)
+	if ((ImGui::IsKeyDown(ImGuiKey_LeftCtrl) || ImGui::IsKeyDown(ImGuiKey_RightCtrl)) && !bKeysBelongToItem)
 	{
 		if (ImGui::IsKeyDown(ImGuiKey_C))
 		{
@@ -1414,7 +1439,7 @@ bool NodeArea::IsMouseOverSegment(ImVec2 Begin, ImVec2 End, const int Steps, con
 {
 	std::vector<ImVec2> LineTangents = GetTangentsForLine(Begin, End);
 
-	for (int Step = 0; Step <= Steps; Step++)
+	for (int Step = 0; Step < Steps; Step++)
 	{
 		ImVec2 SegmentStart = EvaluateHermiteSpline(static_cast<float>(Step) / static_cast<float>(Steps), Begin, End, LineTangents);
 		ImVec2 SegmentEnd = EvaluateHermiteSpline(static_cast<float>(Step + 1) / static_cast<float>(Steps), Begin, End, LineTangents);
@@ -1478,10 +1503,10 @@ bool IsLineSegmentIntersecting(const ImVec2& FirstSegmentStart, const ImVec2& Fi
 		return true;
 
 	// Special cases: check if the segments are collinear and overlap
-	if (FirstLineToSecondStart == 0 && OnSegment(FirstSegmentStart, SecondSegmentStart, FirstSegmentEnd)) return true;
-	if (FirstLineToSecondEnd == 0 && OnSegment(FirstSegmentStart, SecondSegmentEnd, FirstSegmentEnd)) return true;
-	if (SecondLineToFirstStart == 0 && OnSegment(SecondSegmentStart, FirstSegmentStart, SecondSegmentEnd)) return true;
-	if (SecondLineToFirstEnd == 0 && OnSegment(SecondSegmentStart, FirstSegmentEnd, SecondSegmentEnd)) return true;
+	if (FirstLineToSecondStart == 0 && OnSegment(FirstSegmentStart, FirstSegmentEnd, SecondSegmentStart)) return true;
+	if (FirstLineToSecondEnd == 0 && OnSegment(FirstSegmentStart, FirstSegmentEnd, SecondSegmentEnd)) return true;
+	if (SecondLineToFirstStart == 0 && OnSegment(SecondSegmentStart, SecondSegmentEnd, FirstSegmentStart)) return true;
+	if (SecondLineToFirstEnd == 0 && OnSegment(SecondSegmentStart, SecondSegmentEnd, FirstSegmentEnd)) return true;
 
 	return false; // If none of the above cases, return false
 }
@@ -1503,8 +1528,7 @@ bool NodeArea::IsConnectionInRegion(Connection* Connection, const int Steps)
 
 bool NodeArea::IsSegmentInRegion(ImVec2 Begin, ImVec2 End, const int Steps)
 {
-	const ImVec2 StartTangent = ImVec2(80.0f, 0.0f);
-	const ImVec2 EndTangent = ImVec2(80.0f, 0.0f);
+	const std::vector<ImVec2> LineTangents = GetTangentsForLine(Begin, End);
 
 	ImVec2 RegionCorners[4] = {
 		MouseSelectRegionMin,
@@ -1513,10 +1537,10 @@ bool NodeArea::IsSegmentInRegion(ImVec2 Begin, ImVec2 End, const int Steps)
 		ImVec2(MouseSelectRegionMin.x, MouseSelectRegionMax.y)
 	};
 
-	for (int Step = 0; Step <= Steps; Step++)
+	for (int Step = 0; Step < Steps; Step++)
 	{
-		ImVec2 SegmentStart = EvaluateHermiteSpline(static_cast<float>(Step) / static_cast<float>(Steps), Begin, End, std::vector<ImVec2>{StartTangent, EndTangent});
-		ImVec2 SegmentEnd = EvaluateHermiteSpline(static_cast<float>(Step + 1) / static_cast<float>(Steps), Begin, End, std::vector<ImVec2>{StartTangent, EndTangent});
+		ImVec2 SegmentStart = EvaluateHermiteSpline(static_cast<float>(Step) / static_cast<float>(Steps), Begin, End, LineTangents);
+		ImVec2 SegmentEnd = EvaluateHermiteSpline(static_cast<float>(Step + 1) / static_cast<float>(Steps), Begin, End, LineTangents);
 
 		// If either of the segment's points are in the region, the connection is in the region.
 		if (IsPointInRegion(SegmentStart, MouseSelectRegionMin, MouseSelectRegionMax) ||

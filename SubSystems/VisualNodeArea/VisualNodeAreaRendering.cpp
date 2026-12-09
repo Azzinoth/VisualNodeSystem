@@ -330,6 +330,13 @@ void NodeArea::Render()
 		SetSize(NodeAreaParentWindow->Size - ImVec2(2, 2));
 	}
 
+	if (bFocusWindowInNextRender)
+	{
+		// Without it the check below would take the focus back before ImGui focuses the window at the end of the frame.
+		ImGui::SetNextWindowFocus();
+		bFocusWindowInNextRender = false;
+	}
+
 	ImGui::BeginChild("Nodes area", GetSize(), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove);
 	SetFocused(ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows));
 
@@ -383,13 +390,14 @@ void NodeArea::Render()
 	}
 
 	ImGui::PopFont();
-	ImGui::EndChild();
 	ImGui::PopStyleColor();
 	ImGui::PopStyleVar(2);
 
 	// Reset to the original style before zooming.
+	// It has to happen before EndChild, which lays out the area in the host window with the ItemSpacing of the current style.
 	ImGuiStyle& CurrentStyle = ImGui::GetStyle();
 	CurrentStyle = OriginalStyle;
+	ImGui::EndChild();
 
 	// ************************* RENDER CONTEXT MENU *************************
 	if (bOpenMainContextMenu && (MainContextMenuFunction != nullptr || Settings.bShowDefaultMainContextMenu))
@@ -951,8 +959,9 @@ void NodeArea::RenderGroupComment(GroupComment* GroupComment)
 	{
 		ImGui::SetCursorScreenPos(CaptionPosition + TextOffset);
 		ImGui::SetNextItemWidth(GroupComment->GetSize().x * Zoom - TextOffset.x * 4.0f);
+		// Escape reverts the text and deactivates the field but leaves it focused, so a deactivation also ends the rename.
 		if (ImGui::InputText("##newCommentEditor", GroupComment->GroupCommentRename, IM_ARRAYSIZE(GroupComment->GroupCommentRename), ImGuiInputTextFlags_EnterReturnsTrue) ||
-			ImGui::IsMouseClicked(0) && !ImGui::IsItemHovered() || !ImGui::IsItemFocused())
+			ImGui::IsMouseClicked(0) && !ImGui::IsItemHovered() || !ImGui::IsItemFocused() || ImGui::IsItemDeactivated())
 		{
 			GroupComment->bIsRenamingActive = false;
 			GroupComment->SetCaption(GroupComment->GroupCommentRename);
