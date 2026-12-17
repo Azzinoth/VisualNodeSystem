@@ -1403,6 +1403,102 @@ TEST(GUITests, WireDrag_FromNodeSelectedWithAnotherNode_ConnectsAndMovesNothing)
 	EXPECT_TRUE(Area->IsSelected(Other));
 }
 
+TEST(GUITests, WireDrag_FromOutputAtItsConnectionLimit_DoesNotStart)
+{
+	NODE_SYSTEM.Clear();
+	HeadlessGUISession Session;
+	Session.CreateContext();
+	NODE_SYSTEM.Initialize(false);
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	Area->SetIsFillingWindow(true);
+	Node* Source = AddNodeWithSockets(Area, ImVec2(100.0f, 100.0f), false, true);
+	Node* ConnectedTarget = AddNodeWithSockets(Area, ImVec2(600.0f, 100.0f), true, false);
+	Node* FreeTarget = AddNodeWithSockets(Area, ImVec2(600.0f, 400.0f), true, false);
+	auto Draw = [&]() { Area->Update(); };
+	Session.Click(ImVec2(1200.0f, 680.0f), 0, Draw);
+	ASSERT_TRUE(Area->IsFocused());
+
+	NodeSocket* SourceSocket = Source->GetSocketByIndex(0, NodeSocket::SocketFlow::Output);
+	const ImVec2 SourceOutput = GetSocketPosition(Area, Source, NodeSocket::SocketFlow::Output);
+	const ImVec2 FreeInput = GetSocketPosition(Area, FreeTarget, NodeSocket::SocketFlow::Input);
+	auto DragAndLiftTheLimitBeforeRelease = [&]() {
+		Session.MoveMouse(SourceOutput, Draw);
+		Session.SetMouseButton(0, true, Draw);
+		Session.MoveMouse((SourceOutput + FreeInput) * 0.5f, Draw);
+		Session.MoveMouse(FreeInput, Draw);
+		SourceSocket->SetMaxConnections(UINT_MAX);
+		Session.SetMouseButton(0, false, Draw);
+		Session.RunFrame(Draw);
+	};
+
+	ASSERT_TRUE(Area->TryToConnect(Source, 0, ConnectedTarget, 0));
+	SourceSocket->SetMaxConnections(1);
+	DragAndLiftTheLimitBeforeRelease();
+	EXPECT_FALSE(Area->IsConnected(Source, 0, FreeTarget, 0));
+	EXPECT_EQ(Area->GetConnectionCount(), 1);
+
+	// Control: with one more free place the same drag starts and connects.
+	SourceSocket->SetMaxConnections(2);
+	DragAndLiftTheLimitBeforeRelease();
+	EXPECT_TRUE(Area->IsConnected(Source, 0, FreeTarget, 0));
+	EXPECT_EQ(Area->GetConnectionCount(), 2);
+}
+
+TEST(GUITests, DragFromSocketThatStartsNoWire_MovesNothing)
+{
+	for (const NodeSocket::SocketFlow Flow : { NodeSocket::SocketFlow::Input, NodeSocket::SocketFlow::Output })
+	{
+		for (const bool bSelectedBefore : { false, true })
+		{
+			SCOPED_TRACE(std::string(Flow == NodeSocket::SocketFlow::Input ? "Input" : "Output at its limit") + (bSelectedBefore ? ", node, other node and comment selected before" : ", nothing selected before"));
+			NODE_SYSTEM.Clear();
+			HeadlessGUISession Session;
+			Session.CreateContext();
+			NODE_SYSTEM.Initialize(false);
+
+			NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+			Area->SetIsFillingWindow(true);
+			Node* Pulled = AddNodeWithSockets(Area, ImVec2(400.0f, 200.0f), true, true);
+			Node* Target = AddNodeWithSockets(Area, ImVec2(800.0f, 200.0f), true, false);
+			Node* Other = AddNodeWithSockets(Area, ImVec2(100.0f, 500.0f), false, true);
+			GroupComment* Comment = new GroupComment();
+			Comment->SetPosition(ImVec2(700.0f, 450.0f));
+			Comment->SetSize(ImVec2(200.0f, 150.0f));
+			ASSERT_TRUE(Area->AddGroupComment(Comment));
+			auto Draw = [&]() { Area->Update(); };
+			Session.Click(ImVec2(1200.0f, 680.0f), 0, Draw);
+			ASSERT_TRUE(Area->IsFocused());
+
+			ASSERT_TRUE(Area->TryToConnect(Pulled, 0, Target, 0));
+			Pulled->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->SetMaxConnections(1);
+			if (bSelectedBefore)
+			{
+				ASSERT_TRUE(Area->AddSelected(Pulled));
+				ASSERT_TRUE(Area->AddSelected(Other));
+				ASSERT_TRUE(Area->AddSelected(Comment));
+			}
+
+			const ImVec2 SocketPosition = GetSocketPosition(Area, Pulled, Flow);
+			Session.Drag(SocketPosition, SocketPosition + ImVec2(60.0f, 180.0f), Draw);
+			EXPECT_EQ(Pulled->GetPosition().x, 400.0f);
+			EXPECT_EQ(Pulled->GetPosition().y, 200.0f);
+			EXPECT_EQ(Other->GetPosition().x, 100.0f);
+			EXPECT_EQ(Other->GetPosition().y, 500.0f);
+			EXPECT_EQ(Comment->GetPosition().x, 700.0f);
+			EXPECT_EQ(Comment->GetPosition().y, 450.0f);
+			EXPECT_EQ(Area->GetConnectionCount(), 1);
+
+			// Control: the next drag, from the middle of the node, moves it.
+			const ImVec2 NodeMiddle = ImVec2(400.0f, 200.0f) + Pulled->GetSize() * 0.5f;
+			Session.Drag(NodeMiddle, NodeMiddle + ImVec2(0.0f, 100.0f), Draw);
+			EXPECT_NE(Pulled->GetPosition().y, 200.0f);
+		}
+	}
+
+	NODE_SYSTEM.Clear();
+}
+
 TEST(GUITests, ZoomedArea_HostWidgetLaidOutAfterTheArea_KeepsItsPlace)
 {
 	NODE_SYSTEM.Clear();

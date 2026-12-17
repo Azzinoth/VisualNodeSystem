@@ -2106,6 +2106,8 @@ TEST(NodeAreaLoadTest, LoadFromJson_ConnectionProcessedAgain_KeepsSavedOrder)
 	ASSERT_TRUE(Area->TryToConnect(TenLiteral, 0, SecondOperator, 2));
 	// Input A of the second operator has two connections, the first operator is the first of them.
 	ASSERT_TRUE(Area->TryToConnect(FirstOperator, 1, SecondOperator, 1));
+	// No limit, like it was before v0.5.0.
+	SecondOperator->GetSocketByIndex(1, NodeSocket::SocketFlow::Input)->SetMaxConnections(UINT_MAX);
 	ASSERT_TRUE(Area->TryToConnect(HundredLiteral, 0, SecondOperator, 1));
 
 	// Input of the first operator is replaced, so its connection is saved after the connection that depends on it.

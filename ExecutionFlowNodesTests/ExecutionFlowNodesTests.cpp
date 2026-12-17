@@ -1283,6 +1283,8 @@ TEST(ExecutionFlowNodesTests, SaveLoad_BranchOutputWithTwoConnections_ExecutesSa
 	}
 
 	ASSERT_EQ(SourceArea->GetConnectionCount(), 10);
+	// No limit, like it was before v0.5.0.
+	Branch->GetSocketByIndex(0, NodeSocket::SocketFlow::Output)->SetMaxConnections(UINT_MAX);
 	ASSERT_TRUE(SourceArea->TryToConnect(Branch, 0, SecondTarget, 0));
 
 	ASSERT_TRUE(SourceArea->SetExecutionEntryNode(StartNode));
@@ -1773,4 +1775,131 @@ TEST(ExecutionFlowNodesTests, VariableAndLiteralNodes_SetData_NodeNotInArea_Keep
 	Literal->SetData(true);
 	EXPECT_TRUE(Literal->GetData());
 	delete Literal;
+}
+
+namespace
+{
+	const std::vector<std::string>& GetLimitedNodeTypes()
+	{
+		static const std::vector<std::string> Types = {
+			"BranchNode", "SequenceNode", "LoopNode", "WhileLoopNode",
+			"ArithmeticAddNode", "ArithmeticSubtractNode", "ArithmeticMultiplyNode", "ArithmeticDivideNode", "ArithmeticModulusNode", "ArithmeticPowerNode",
+			"EqualNode", "NotEqualNode", "LessThanNode", "LessThanOrEqualNode", "GreaterThanNode", "GreaterThanOrEqualNode",
+			"LogicalANDOperatorNode", "LogicalOROperatorNode", "LogicalXOROperatorNode", "LogicalNOTOperatorNode",
+			"IntegerVariableNode", "FloatVariableNode", "Vec2VariableNode", "Vec3VariableNode", "Vec4VariableNode",
+			"BoolVariableNode", "BoolVec2VariableNode", "BoolVec3VariableNode", "BoolVec4VariableNode"
+		};
+
+		return Types;
+	}
+
+	// Node with one socket that fits the given socket.
+	Node* AddPartnerOf(NodeArea* Area, const NodeSocket* Socket)
+	{
+		EventCountingNode* Partner = new EventCountingNode();
+		Partner->AddSocket(new NodeSocket(Partner, Socket->GetAllowedTypes()[0], "Partner", !Socket->GetFlowDirection()));
+		Area->AddNode(Partner);
+		return Partner;
+	}
+}
+
+TEST(ExecutionFlowNodesTests, LibraryNodes_ExecuteOutputsAndDataInputs_TakeOneConnection)
+{
+	for (const std::string& NodeType : GetLimitedNodeTypes())
+	{
+		for (const NodeSocket::SocketFlow Flow : { NodeSocket::SocketFlow::Input, NodeSocket::SocketFlow::Output })
+		{
+			NODE_SYSTEM.Clear();
+			NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+			Node* Tested = NODE_FACTORY.CreateNode(NodeType);
+			ASSERT_NE(Tested, nullptr) << NodeType;
+			ASSERT_TRUE(Area->AddNode(Tested));
+
+			int CallbackCount = 0;
+			ASSERT_TRUE(Area->AddNodeEventCallback([&](Node*, NODE_EVENT) { CallbackCount++; }));
+
+			const bool bOutput = Flow == NodeSocket::SocketFlow::Output;
+			const size_t SocketCount = bOutput ? Tested->GetOutputSocketCount() : Tested->GetInputSocketCount();
+			for (size_t i = 0; i < SocketCount; i++)
+			{
+				SCOPED_TRACE(NodeType + (bOutput ? ", output " : ", input ") + std::to_string(i));
+				const NodeSocket* Socket = Tested->GetSocketByIndex(i, Flow);
+				const bool bLimited = bOutput == (Socket->GetAllowedTypes()[0] == "EXECUTE");
+				EXPECT_EQ(Socket->GetMaxConnections(), bLimited ? 1 : UINT_MAX);
+				if (!bLimited)
+					continue;
+
+				Node* First = AddPartnerOf(Area, Socket);
+				Node* Second = AddPartnerOf(Area, Socket);
+				auto TryToConnect = [&](Node* Partner) { return bOutput ? Area->TryToConnect(Tested, i, Partner, 0) : Area->TryToConnect(Partner, 0, Tested, i); };
+				ASSERT_TRUE(TryToConnect(First));
+
+				CallbackCount = 0;
+				EXPECT_FALSE(TryToConnect(Second));
+				EXPECT_EQ(CallbackCount, 0);
+				EXPECT_EQ(Socket->GetConnectedSockets(), std::vector<NodeSocket*>{ First->GetSocketByIndex(0, !Flow) });
+
+				ASSERT_TRUE(Area->Delete(First));
+				EXPECT_TRUE(TryToConnect(Second));
+			}
+		}
+	}
+
+	NODE_SYSTEM.Clear();
+}
+
+// While a connection is being made, a callback connects the same output. The output is full then, so only the connection of the callback is made.
+TEST(ExecutionFlowNodesTests, ConnectionLimit_ReachedInBeforeConnectedCallback_ConnectionIsRefused)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	BranchNode* Branch = new BranchNode();
+	ASSERT_TRUE(Area->AddNode(Branch));
+	Node* First = AddPartnerOf(Area, Branch->GetSocketByIndex(0, NodeSocket::SocketFlow::Output));
+	Node* Second = AddPartnerOf(Area, Branch->GetSocketByIndex(0, NodeSocket::SocketFlow::Output));
+
+	bool bCallbackDone = false;
+	ASSERT_TRUE(Area->AddNodeEventCallback([&](Node*, const NODE_EVENT Event) {
+		if (Event != BEFORE_CONNECTED || bCallbackDone)
+			return;
+
+		bCallbackDone = true;
+		Area->TryToConnect(Branch, 0, Second, 0);
+	}));
+
+	EXPECT_FALSE(Area->TryToConnect(Branch, 0, First, 0));
+	EXPECT_TRUE(Area->IsConnected(Branch, 0, Second, 0));
+	EXPECT_EQ(Area->GetConnectionCount(), 1);
+
+	NODE_SYSTEM.Clear();
+}
+
+TEST(ExecutionFlowNodesTests, ConnectionLimit_OfEverySocket_IsCopiedAndSaved)
+{
+	ArithmeticAddNode* Source = new ArithmeticAddNode();
+	const std::vector<NodeSocket::SocketFlow> Flows = { NodeSocket::SocketFlow::Input, NodeSocket::SocketFlow::Output };
+	for (const NodeSocket::SocketFlow Flow : Flows)
+	{
+		Source->GetSocketByIndex(0, Flow)->SetMaxConnections(3);
+		Source->GetSocketByIndex(1, Flow)->SetMaxConnections(UINT_MAX);
+	}
+
+	ArithmeticAddNode* Copied = static_cast<ArithmeticAddNode*>(NODE_FACTORY.CopyNode("ArithmeticAddNode", *Source));
+	ASSERT_NE(Copied, nullptr);
+	ArithmeticAddNode* Loaded = new ArithmeticAddNode();
+	ASSERT_TRUE(Loaded->FromJson(Source->ToJson()));
+
+	for (const NodeSocket::SocketFlow Flow : Flows)
+	{
+		for (ArithmeticAddNode* CurrentNode : { Copied, Loaded })
+		{
+			EXPECT_EQ(CurrentNode->GetSocketByIndex(0, Flow)->GetMaxConnections(), 3);
+			EXPECT_EQ(CurrentNode->GetSocketByIndex(1, Flow)->GetMaxConnections(), UINT_MAX);
+		}
+	}
+
+	delete Source;
+	delete Copied;
+	delete Loaded;
 }

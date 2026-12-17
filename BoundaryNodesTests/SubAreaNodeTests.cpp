@@ -3285,3 +3285,25 @@ TEST(SubAreaNodeTests, ExecuteNodeNetwork_FromOwnedArea_ClearsTraceOfParentArea)
 
 	NODE_SYSTEM.Clear();
 }
+
+TEST(SubAreaNodeTests, BoundaryNodes_EverySocket_HasNoConnectionLimit)
+{
+	NODE_SYSTEM.Clear();
+
+	NodeArea* Area = NODE_SYSTEM.CreateNodeArea();
+	SubAreaNode* SubArea = NODE_SYSTEM.CreateSubAreaNode(Area->GetID());
+	ASSERT_NE(SubArea, nullptr);
+	ASSERT_TRUE(SubArea->AddSocket({ "INT" }, "Data input", NodeSocket::SocketFlow::Input));
+	ASSERT_TRUE(SubArea->AddSocket({ "INT" }, "Data output", NodeSocket::SocketFlow::Output));
+
+	for (const Node* CurrentNode : std::vector<Node*>{ SubArea, SubArea->GetSubAreaInputNode(), SubArea->GetSubAreaOutputNode() })
+	{
+		for (size_t i = 0; i < CurrentNode->GetInputSocketCount(); i++)
+			EXPECT_EQ(CurrentNode->GetSocketByIndex(i, NodeSocket::SocketFlow::Input)->GetMaxConnections(), UINT_MAX);
+
+		for (size_t i = 0; i < CurrentNode->GetOutputSocketCount(); i++)
+			EXPECT_EQ(CurrentNode->GetSocketByIndex(i, NodeSocket::SocketFlow::Output)->GetMaxConnections(), UINT_MAX);
+	}
+
+	NODE_SYSTEM.Clear();
+}
