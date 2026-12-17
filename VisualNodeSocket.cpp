@@ -117,6 +117,21 @@ void NodeSocket::SetCanBeDeletedByUser(bool NewValue)
 	bCanBeDeletedByUser = NewValue;
 }
 
+unsigned int NodeSocket::GetMaxConnections() const
+{
+	return MaxConnections;
+}
+
+void NodeSocket::SetMaxConnections(unsigned int NewValue)
+{
+	MaxConnections = NewValue;
+}
+
+bool NodeSocket::CanTakeAnotherConnection() const
+{
+	return ConnectedSockets.size() < MaxConnections;
+}
+
 bool NodeSocket::SetAllowedTypes(std::vector<std::string> NewTypes)
 {
 	StripEmptyTypes(NewTypes);

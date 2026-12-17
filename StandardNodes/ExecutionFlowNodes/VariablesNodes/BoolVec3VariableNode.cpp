@@ -26,6 +26,8 @@ BoolVec3VariableNode::BoolVec3VariableNode() : BaseExecutionFlowNode()
 		Socket->SetCanBeDeletedByUser(false);
 	for (NodeSocket* Socket : Output)
 		Socket->SetCanBeDeletedByUser(false);
+
+	LimitConnections();
 }
 
 BoolVec3VariableNode::BoolVec3VariableNode(const BoolVec3VariableNode& Other) : BaseExecutionFlowNode(Other)

@@ -26,6 +26,8 @@ BaseArithmeticOperatorNode::BaseArithmeticOperatorNode(std::vector<std::string> 
 		Socket->SetCanBeDeletedByUser(false);
 	for (NodeSocket* Socket : Output)
 		Socket->SetCanBeDeletedByUser(false);
+
+	LimitConnections();
 }
 
 BaseArithmeticOperatorNode::BaseArithmeticOperatorNode(const BaseArithmeticOperatorNode& Other) : BaseExecutionFlowNode(Other)

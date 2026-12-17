@@ -24,6 +24,8 @@ WhileLoopNode::WhileLoopNode() : BaseExecutionFlowNode()
 		Socket->SetCanBeDeletedByUser(false);
 	for (NodeSocket* Socket : Output)
 		Socket->SetCanBeDeletedByUser(false);
+
+	LimitConnections();
 }
 
 void WhileLoopNode::SocketEvent(NodeSocket* OwnSocket, NodeSocket* ConnectedSocket, NODE_SOCKET_EVENT EventType)

@@ -27,6 +27,8 @@ FloatVariableNode::FloatVariableNode() : BaseExecutionFlowNode()
 		Socket->SetCanBeDeletedByUser(false);
 	for (NodeSocket* Socket : Output)
 		Socket->SetCanBeDeletedByUser(false);
+
+	LimitConnections();
 }
 
 FloatVariableNode::FloatVariableNode(const FloatVariableNode& Other) : BaseExecutionFlowNode(Other)

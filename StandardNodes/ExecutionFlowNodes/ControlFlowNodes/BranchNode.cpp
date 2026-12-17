@@ -24,6 +24,8 @@ BranchNode::BranchNode() : BaseExecutionFlowNode()
 		Socket->SetCanBeDeletedByUser(false);
 	for (NodeSocket* Socket : Output)
 		Socket->SetCanBeDeletedByUser(false);
+
+	LimitConnections();
 }
 
 BranchNode::BranchNode(const BranchNode& Other) : BaseExecutionFlowNode(Other)

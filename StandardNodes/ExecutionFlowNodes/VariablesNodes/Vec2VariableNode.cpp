@@ -27,6 +27,8 @@ Vec2VariableNode::Vec2VariableNode() : BaseExecutionFlowNode()
 		Socket->SetCanBeDeletedByUser(false);
 	for (NodeSocket* Socket : Output)
 		Socket->SetCanBeDeletedByUser(false);
+
+	LimitConnections();
 }
 
 Vec2VariableNode::Vec2VariableNode(const Vec2VariableNode& Other) : BaseExecutionFlowNode(Other)

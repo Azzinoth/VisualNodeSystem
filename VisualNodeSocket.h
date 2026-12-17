@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VisualNodeCore.h"
+#include <climits>
 
 namespace VisNodeSys
 {
@@ -38,6 +39,7 @@ namespace VisNodeSys
 		std::function<void* ()> OutputData = []() { return nullptr; };
 
 		bool bCanBeDeletedByUser = true;
+		unsigned int MaxConnections = UINT_MAX;
 
 		static void StripEmptyTypes(std::vector<std::string>& Types);
 	protected:
@@ -65,6 +67,11 @@ namespace VisNodeSys
 
 		bool CanBeDeletedByUser() const;
 		void SetCanBeDeletedByUser(bool NewValue);
+
+		unsigned int GetMaxConnections() const;
+		// Existing connections are kept, even if there are more than the new limit.
+		void SetMaxConnections(unsigned int NewValue);
+		bool CanTakeAnotherConnection() const;
 	};
 
 	inline NodeSocket::SocketFlow operator!(NodeSocket::SocketFlow Direction)

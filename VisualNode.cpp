@@ -51,12 +51,14 @@ Node::Node(const Node& Other)
 	{
 		Input.push_back(new NodeSocket(this, Other.Input[i]->GetAllowedTypes(), Other.Input[i]->GetName(), NodeSocket::SocketFlow::Input));
 		Input.back()->SetCanBeDeletedByUser(Other.Input[i]->CanBeDeletedByUser());
+		Input.back()->SetMaxConnections(Other.Input[i]->GetMaxConnections());
 	}
 
 	for (size_t i = 0; i < Other.Output.size(); i++)
 	{
 		Output.push_back(new NodeSocket(this, Other.Output[i]->GetAllowedTypes(), Other.Output[i]->GetName(), NodeSocket::SocketFlow::Output));
 		Output.back()->SetCanBeDeletedByUser(Other.Output[i]->CanBeDeletedByUser());
+		Output.back()->SetMaxConnections(Other.Output[i]->GetMaxConnections());
 	}
 
 	bShouldBeDestroyed = false;
@@ -270,6 +272,7 @@ Json::Value Node::ToJson()
 		SocketData["ID"] = ToString(Input[i]->GetID());
 		SocketData["Name"] = Input[i]->GetName();
 		SocketData["CanBeDeletedByUser"] = Input[i]->CanBeDeletedByUser();
+		SocketData["MaxConnections"] = Input[i]->GetMaxConnections();
 		SocketData["AllowedTypes"] = Json::Value(Json::arrayValue);
 		for (size_t j = 0; j < Input[i]->GetAllowedTypes().size(); j++)
 			SocketData["AllowedTypes"].append(Input[i]->GetAllowedTypes()[j]);
@@ -281,6 +284,7 @@ Json::Value Node::ToJson()
 		SocketData["ID"] = ToString(Output[i]->GetID());
 		SocketData["Name"] = Output[i]->GetName();
 		SocketData["CanBeDeletedByUser"] = Output[i]->CanBeDeletedByUser();
+		SocketData["MaxConnections"] = Output[i]->GetMaxConnections();
 		SocketData["AllowedTypes"] = Json::Value(Json::arrayValue);
 		for (size_t j = 0; j < Output[i]->GetAllowedTypes().size(); j++)
 			SocketData["AllowedTypes"].append(Output[i]->GetAllowedTypes()[j]);
@@ -417,6 +421,9 @@ bool Node::FromJson(const Json::Value& Json)
 
 		if (Json["Input"][Key].isMember("CanBeDeletedByUser") && Json["Input"][Key]["CanBeDeletedByUser"].isBool())
 			Input[i]->SetCanBeDeletedByUser(Json["Input"][Key]["CanBeDeletedByUser"].asBool());
+
+		if (Json["Input"][Key].isMember("MaxConnections") && Json["Input"][Key]["MaxConnections"].isUInt())
+			Input[i]->SetMaxConnections(Json["Input"][Key]["MaxConnections"].asUInt());
 	}
 
 	const std::vector<Json::String> OutputsList = Json["Output"].getMemberNames();
@@ -444,6 +451,9 @@ bool Node::FromJson(const Json::Value& Json)
 
 		if (Json["Output"][Key].isMember("CanBeDeletedByUser") && Json["Output"][Key]["CanBeDeletedByUser"].isBool())
 			Output[i]->SetCanBeDeletedByUser(Json["Output"][Key]["CanBeDeletedByUser"].asBool());
+
+		if (Json["Output"][Key].isMember("MaxConnections") && Json["Output"][Key]["MaxConnections"].isUInt())
+			Output[i]->SetMaxConnections(Json["Output"][Key]["MaxConnections"].asUInt());
 	}
 
 	return true;

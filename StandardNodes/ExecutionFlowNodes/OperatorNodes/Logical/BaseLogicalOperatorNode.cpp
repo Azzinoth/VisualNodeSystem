@@ -27,6 +27,8 @@ BaseLogicalOperatorNode::BaseLogicalOperatorNode(bool bNeedBInput) : BaseExecuti
 		Socket->SetCanBeDeletedByUser(false);
 	for (NodeSocket* Socket : Output)
 		Socket->SetCanBeDeletedByUser(false);
+
+	LimitConnections();
 }
 
 BaseLogicalOperatorNode::BaseLogicalOperatorNode(const BaseLogicalOperatorNode& Other) : BaseExecutionFlowNode(Other)

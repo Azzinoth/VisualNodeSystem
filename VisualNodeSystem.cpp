@@ -467,14 +467,17 @@ NodeSystem::~NodeSystem() {}
 #include "VersionInfo/FEVersionInfo.h"
 FE_DEFINE_VERSION_INFO(VISUAL_NODE_SYSTEM_)
 
+// "" for a release.
+#define VISUAL_NODE_SYSTEM_VERSION_SUFFIX " WIP"
+
 std::string NodeSystem::GetVersion()
 {
-	return GetVISUAL_NODE_SYSTEM_VersionInfo().GetVersion();
+	return GetVISUAL_NODE_SYSTEM_VersionInfo().GetVersion() + VISUAL_NODE_SYSTEM_VERSION_SUFFIX;
 }
 
 std::string NodeSystem::GetFullVersion()
 {
-	return "Visual Node System " + GetVISUAL_NODE_SYSTEM_VersionInfo().GetFullVersionString();
+	return "Visual Node System " + GetVersion() + " " + GetVISUAL_NODE_SYSTEM_VersionInfo().GetBuildInfo();
 }
 
 void NodeSystem::Initialize(bool bTestMode)

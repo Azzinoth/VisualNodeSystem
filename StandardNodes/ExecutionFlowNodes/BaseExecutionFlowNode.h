@@ -6,6 +6,9 @@
 
 class BaseExecutionFlowNode : public VisNodeSys::Node
 {
+protected:
+	// EXECUTE outputs and data inputs take one connection.
+	void LimitConnections();
 public:
 	BaseExecutionFlowNode(bool bIsInputExecuteSocketNeeded = true);
 	virtual ~BaseExecutionFlowNode() = default;

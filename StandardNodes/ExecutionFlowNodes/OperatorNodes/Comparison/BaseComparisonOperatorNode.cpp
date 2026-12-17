@@ -40,6 +40,8 @@ BaseComparisonOperatorNode::BaseComparisonOperatorNode() : BaseExecutionFlowNode
 		Socket->SetCanBeDeletedByUser(false);
 	for (NodeSocket* Socket : Output)
 		Socket->SetCanBeDeletedByUser(false);
+
+	LimitConnections();
 }
 
 BaseComparisonOperatorNode::BaseComparisonOperatorNode(const BaseComparisonOperatorNode& Other) : BaseExecutionFlowNode(Other)

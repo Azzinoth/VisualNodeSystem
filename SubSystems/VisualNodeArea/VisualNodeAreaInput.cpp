@@ -182,6 +182,9 @@ void NodeArea::MouseInputUpdate()
 		return;
 
 	MouseInputUpdateNodes();
+	if (bLeftMouseClicked)
+		bMousePressedOnSocket = !IsNull(SocketHoveredID);
+
 	MouseInputUpdateGroupComments();
 
 	if (ImGui::IsMouseDragging(0) && MouseDownIn == NodeAreaWindow && ImGui::GetHoveredID() == 0)
@@ -576,6 +579,9 @@ void NodeArea::MouseDragging()
 				std::swap(MouseSelectRegionMin.y, MouseSelectRegionMax.y);
 		}
 	}
+
+	if (bMousePressedOnSocket && !IsMouseRegionSelectionActive() && !IsAnyGroupCommentInResizeMode())
+		return;
 
 	if (ShouldDragGrid())
 	{
@@ -1403,7 +1409,7 @@ void NodeArea::InputUpdateSocket(NodeSocket* Socket)
 		SetSocketHovered(Socket);
 	}
 
-	if (SocketHoveredID == Socket->GetID() && ImGui::GetIO().MouseClicked[0] && Socket->GetFlowDirection() == NodeSocket::SocketFlow::Output)
+	if (SocketHoveredID == Socket->GetID() && ImGui::GetIO().MouseClicked[0] && Socket->GetFlowDirection() == NodeSocket::SocketFlow::Output && Socket->CanTakeAnotherConnection())
 		SetSocketLookingForConnection(Socket);
 }
 

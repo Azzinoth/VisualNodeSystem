@@ -641,6 +641,9 @@ bool NodeArea::TryToConnect(const Node* OutNode, const size_t OutNodeSocketIndex
 	NodeSocket* OutSocket = OutNode->Output[OutNodeSocketIndex];
 	NodeSocket* InSocket = InNode->Input[InNodeSocketIndex];
 
+	if (!OutSocket->CanTakeAnotherConnection() || !InSocket->CanTakeAnotherConnection())
+		return false;
+
 	char* Message = nullptr;
 	const bool bResult = InSocket->GetParent()->CanConnect(InSocket, OutSocket, &Message);
 	if (bResult)
@@ -667,6 +670,9 @@ bool NodeArea::TryToConnect(const Node* OutNode, const size_t OutNodeSocketIndex
 			return false;
 
 		// Callbacks may have altered the graph, the connection must still be valid.
+		if (!OutSocket->CanTakeAnotherConnection() || !InSocket->CanTakeAnotherConnection())
+			return false;
+
 		if (!InSocket->GetParent()->CanConnect(InSocket, OutSocket, nullptr))
 			return false;
 

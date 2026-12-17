@@ -189,19 +189,34 @@ void NodeArea::RenderNodeSocket(NodeSocket* Socket) const
 	{
 		SocketColor = SocketColor.Value + ImColor(50, 50, 50).Value;
 		SocketInternalPartColor = ImColor(50, 50, 50);
+		const char* TooltipText = nullptr;
 		// If potential connection can't be established we will provide visual indication.
 		if (SocketBeingDraggedThisFrame != nullptr)
 		{
 			char* Message = nullptr;
-			SocketColor = Socket->GetParent()->CanConnect(Socket, SocketBeingDraggedThisFrame, &Message) ?
-																				ImColor(50, 200, 50) : ImColor(200, 50, 50);
+			const bool bCanConnect = Socket->GetParent()->CanConnect(Socket, SocketBeingDraggedThisFrame, &Message) && Socket->CanTakeAnotherConnection();
+			SocketColor = bCanConnect ? ImColor(50, 200, 50) : ImColor(200, 50, 50);
 
 			if (Message != nullptr)
 			{
-				ImGui::Begin("socket connection info", nullptr, ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
-				ImGui::Text("%s", Message);
-				ImGui::End();
+				TooltipText = Message;
 			}
+			else if (Socket->GetFlowDirection() == NodeSocket::SocketFlow::Input && !Socket->CanTakeAnotherConnection())
+			{
+				TooltipText = "Connection limit reached. Remove a connection first.";
+			}
+		}
+		else if (Socket->GetFlowDirection() == NodeSocket::SocketFlow::Output && !Socket->CanTakeAnotherConnection() &&
+				 bMousePressedOnSocket && ImGui::IsMouseDown(0))
+		{
+			TooltipText = "Connection limit reached. Remove a connection first.";
+		}
+
+		if (TooltipText != nullptr)
+		{
+			ImGui::Begin("socket connection info", nullptr, ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoInputs);
+			ImGui::Text("%s", TooltipText);
+			ImGui::End();
 		}
 	}
 
@@ -225,7 +240,7 @@ void NodeArea::RenderNodeSocket(NodeSocket* Socket) const
 	// Change socket transparency if it can't be connected to.
 	if (Settings.bReduceTransparencyForUnconnectableSockets && SocketBeingDraggedThisFrame != nullptr)
 	{
-		bool bCanConnect = Socket->GetParent()->CanConnect(Socket, SocketBeingDraggedThisFrame);
+		bool bCanConnect = Socket->CanTakeAnotherConnection() && Socket->GetParent()->CanConnect(Socket, SocketBeingDraggedThisFrame);
 		SocketColor.Value.w = bCanConnect ? 1.0f : 0.25f;
 		SocketInternalPartColor.Value.w = bCanConnect ? 1.0f : 0.25f;
 	}

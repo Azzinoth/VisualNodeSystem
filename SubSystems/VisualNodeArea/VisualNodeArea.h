@@ -382,6 +382,7 @@ namespace VisNodeSys
 		Connection* HoveredConnection = nullptr;
 		FEUUID SocketHoveredNodeID;
 		FEUUID SocketHoveredID;
+		bool bMousePressedOnSocket = false;
 		// Set at the start of Render and cleared at its end, so the dragged socket is looked up once per frame, not for every rendered socket.
 		NodeSocket* SocketBeingDraggedThisFrame = nullptr;
 		RerouteNode* RerouteNodeHovered = nullptr;
