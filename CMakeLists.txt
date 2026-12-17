@@ -8,7 +8,10 @@ set(CMAKE_CONFIGURATION_TYPES Debug Release)
 
 # set the project name
 project(Visual_Node_System_Tests LANGUAGES CXX)
-set(CMAKE_CXX_STANDARD 17)
+# C++17 is the minimum, use -DCMAKE_CXX_STANDARD=20 to run the tests with C++20.
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+	set(CMAKE_CXX_STANDARD 17)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # set different compiler flags depending on build type
