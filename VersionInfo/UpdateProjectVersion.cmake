@@ -13,6 +13,7 @@
 #   PROJECT_VERSION_DIR      - Source directory (where the generated header will be placed)
 #
 # Optional:
+#   PROJECT_VERSION_SUFFIX       - Text after the version, e.g. "WIP" while it is in development, empty for a release
 #   PROJECT_VERSION_TEMPLATE_DIR - Directory containing ProjectVersion.h.in
 #                                  (defaults to the directory of this script)
 #
@@ -23,6 +24,7 @@
 #   On master, clean:       "1.0.0 build 231 (ed4c7ce master)"
 #   On master, dirty:       "1.0.0 build 231 (ed4c7ce master, dirty)"
 #   On branch, with offset: "1.0.0 build 231 (ed4c7ce dev +52 from master, dirty)"
+#   With suffix "WIP":      "1.1.0 WIP build 240 (a1b2c3d master)"
 # ============================================================================
 
 # --- Validate required inputs ---
@@ -215,6 +217,7 @@ string(TIMESTAMP _BUILD_TIMESTAMP \"%Y%m%d%H%M%S\")
 set(PROJECT_VERSION_PREFIX_VERSION_MAJOR       ${PROJECT_VERSION_MAJOR})
 set(PROJECT_VERSION_PREFIX_VERSION_MINOR       ${PROJECT_VERSION_MINOR})
 set(PROJECT_VERSION_PREFIX_VERSION_PATCH       ${PROJECT_VERSION_PATCH})
+set(PROJECT_VERSION_PREFIX_VERSION_SUFFIX      "${PROJECT_VERSION_SUFFIX}")
 set(PROJECT_VERSION_PREFIX_MASTER_COMMIT_COUNT ${_MASTER_COMMIT_COUNT})
 set(PROJECT_VERSION_PREFIX_BRANCH_COMMIT_COUNT ${_BRANCH_COMMIT_COUNT})
 set(PROJECT_VERSION_PREFIX_GIT_HASH            ${_GIT_HASH})

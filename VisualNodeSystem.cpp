@@ -467,12 +467,9 @@ NodeSystem::~NodeSystem() {}
 #include "VersionInfo/FEVersionInfo.h"
 FE_DEFINE_VERSION_INFO(VISUAL_NODE_SYSTEM_)
 
-// "" for a release.
-#define VISUAL_NODE_SYSTEM_VERSION_SUFFIX " WIP"
-
 std::string NodeSystem::GetVersion()
 {
-	return GetVISUAL_NODE_SYSTEM_VersionInfo().GetVersion() + VISUAL_NODE_SYSTEM_VERSION_SUFFIX;
+	return GetVISUAL_NODE_SYSTEM_VersionInfo().GetVersion();
 }
 
 std::string NodeSystem::GetFullVersion()
